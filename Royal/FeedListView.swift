@@ -10,6 +10,8 @@ struct FeedListView<Trailing: View>: View {
     // A refresh asked for by pulling the feed down; its status
     // shows in the header until a moment after it's done.
     @State private var refresh: RefreshRun?
+    @State private var allFeedIsAtTop = true
+    @State private var allRowsBeforeRefresh: [AllFeedRow]?
     // How far past the top the feed is pulled down, to refresh.
     @State private var pullDown: CGFloat = 0
     @AppStorage(Preference.redditLayout) private var redditLayout = FeedLayout.cards
@@ -60,6 +62,11 @@ struct FeedListView<Trailing: View>: View {
                     // Where tapping the tab again scrolls to.
                     Color.clear
                         .frame(height: 0)
+                        .onGeometryChange(for: Bool.self) { geometry in
+                            geometry.frame(in: .scrollView).maxY >= -1
+                        } action: { isAtTop in
+                            allFeedIsAtTop = isAtTop
+                        }
                         .id(Self.topID)
                         .listRowInsets(EdgeInsets())
                         .listRowSeparator(.hidden)
@@ -130,14 +137,15 @@ struct FeedListView<Trailing: View>: View {
                             .listRowBackground(Color.clear)
                     }
                     if let split {
-                        ForEach(split.new) { postRow($0) }
-                        if !split.new.isEmpty && !split.seen.isEmpty, let previous = store.previousRefresh {
-                            RefreshDivider(prefix: "Previous refresh", date: previous) {
-                                withAnimation { proxy.scrollTo(Self.topID, anchor: .top) }
-                                scrolledAway = false
+                        ForEach(allRowsBeforeRefresh ?? allRows(split)) { row in
+                            switch row {
+                            case .post(let post):
+                                postRow(post)
+                            case .divider(let date):
+                                RefreshDivider(prefix: "Previous refresh", date: date)
+                                    .id(AllFeedRow.ID.divider)
                             }
                         }
-                        ForEach(split.seen) { postRow($0) }
                     } else {
                         ForEach(posts) { postRow($0) }
                     }
@@ -154,7 +162,7 @@ struct FeedListView<Trailing: View>: View {
                 // so the bounce after a fling leaves it alone.
                 .pullPast(.top, enabled: refresh?.finished != false, distance: $pullDown,
                           threshold: Self.pullThreshold, whileDragging: true) {
-                    Task { await refreshFeeds() }
+                    Task { await refreshFeeds(isAll: isAll) }
                 }
                 .overlay(alignment: .top) {
                     if pullDown > 0 {
@@ -235,11 +243,14 @@ struct FeedListView<Trailing: View>: View {
                         }
                     }
                 }
-                .systemRefreshable(!Self.canPull) { await refreshFeeds() }
-                // Back to the top once refreshed, where new posts land; the list otherwise
-                // keeps the rows that were showing in view, leaving new ones above them.
+                .systemRefreshable(!Self.canPull) { await refreshFeeds(isAll: isAll) }
                 .onChange(of: refresh?.finished) { _, finished in
-                    if finished == true { proxy.scrollTo(Self.topID, anchor: .top) }
+                    guard finished == true, let refresh, refresh.isAll == isAll else { return }
+                    if refresh.scrollToDivider {
+                        proxy.scrollTo(AllFeedRow.ID.divider, anchor: .top)
+                    } else if !isAll {
+                        proxy.scrollTo(Self.topID, anchor: .top)
+                    }
                 }
                 .task(id: keys) { await store.load(keys) }
                 // Videos unsaved from Watch Later that didn't come out of the playlist yet.
@@ -261,9 +272,23 @@ struct FeedListView<Trailing: View>: View {
         if #available(iOS 18, *) { true } else { false }
     }
 
-    private func refreshFeeds() async {
-        let run = RefreshRun(id: (refresh?.id ?? 0) + 1)
+    private func allRows(_ split: (new: [FeedPost], seen: [FeedPost])) -> [AllFeedRow] {
+        var rows = split.new.map(AllFeedRow.post)
+        if let date = store.previousRefresh, !split.new.isEmpty, !split.seen.isEmpty {
+            rows.append(.divider(date))
+        }
+        rows.append(contentsOf: split.seen.map(AllFeedRow.post))
+        return rows
+    }
+
+    private func refreshFeeds(isAll: Bool) async {
+        guard refresh?.finished != false else { return }
+        let run = RefreshRun(id: (refresh?.id ?? 0) + 1, isAll: isAll)
         refresh = run
+        if isAll {
+            // Keep the rows in place while each source loads and the new-post split is recalculated.
+            allRowsBeforeRefresh = allRows(store.shownSplit(keys))
+        }
         if savedOnly {
             async let watchLater: Void = store.retryWatchLaterRemovals(force: true)
             await store.load(keys, force: true)
@@ -272,7 +297,14 @@ struct FeedListView<Trailing: View>: View {
             await store.load(keys, force: true)
         }
         guard refresh?.id == run.id else { return }
-        refresh?.finished = true
+        var completed = run
+        completed.finished = true
+        if isAll {
+            completed.scrollToDivider = allFeedIsAtTop && allRowsBeforeRefresh?.isEmpty == false
+                && allRows(store.shownSplit(keys)).contains { $0.id == .divider }
+            allRowsBeforeRefresh = nil
+        }
+        refresh = completed
         // Leaves the results up long enough to pass through them all, unless another
         // refresh has begun since.
         let linger = max(3, Double(keys.count) * RefreshStatus.interval)
@@ -900,7 +932,26 @@ struct LoginCard: View {
 
 struct RefreshRun: Equatable {
     let id: Int
+    let isAll: Bool
     var finished = false
+    var scrollToDivider = false
+}
+
+private enum AllFeedRow: Identifiable {
+    enum ID: Hashable {
+        case post(String)
+        case divider
+    }
+
+    case post(FeedPost)
+    case divider(Date)
+
+    var id: ID {
+        switch self {
+        case .post(let post): .post(post.id)
+        case .divider: .divider
+        }
+    }
 }
 
 // In the header during a refresh: each source's progress, then how it went, one at a time.
@@ -1075,28 +1126,15 @@ struct PullIndicator: View {
 struct RefreshDivider: View {
     let prefix: String
     let date: Date
-    // Tapping the horse returns to the top of the feed.
-    var onReturnToTop: () -> Void = {}
 
     var body: some View {
         VStack(spacing: 8) {
-            // The horse from the old pull up, in gold, standing over the line.
-            Button(action: onReturnToTop) {
-                VStack(spacing: 4) {
-                    Image("PullHorse")
-                        .resizable()
-                        .scaledToFit()
-                        .colorMultiply(.royalAccent)
-                        .frame(width: 64, height: 64 * 315 / 360)
-                    Text("Tap to return to top")
-                        .font(.caption2)
-                        .foregroundStyle(.tertiary)
-                }
-                .contentShape(Rectangle())
-            }
-            // Plain, so only the horse and its caption take the tap, not the whole row.
-            .buttonStyle(.plain)
-            .accessibilityLabel("Return to top")
+            Image("PullHorse")
+                .resizable()
+                .scaledToFit()
+                .colorMultiply(.royalAccent)
+                .frame(width: 64, height: 64 * 315 / 360)
+                .accessibilityHidden(true)
             HStack(spacing: 10) {
                 line
                 Text(label)
