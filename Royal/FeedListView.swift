@@ -1135,6 +1135,10 @@ struct RefreshDivider: View {
                 .colorMultiply(.royalAccent)
                 .frame(width: 64, height: 64 * 315 / 360)
                 .accessibilityHidden(true)
+            Text("↑ New ↑")
+                .font(.caption.weight(.medium))
+                .foregroundStyle(.secondary)
+                .accessibilityLabel("New posts above")
             HStack(spacing: 10) {
                 line
                 Text(label)
