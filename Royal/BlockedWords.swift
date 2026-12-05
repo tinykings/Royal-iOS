@@ -10,8 +10,10 @@ struct BlockedWords {
         self.words = words
         // Whole words only, ignoring case and accents: "cat" blocks "Cat" and "CAT!" but not "category".
         // Letters and digits count as word characters, so words such as "C++" match too.
-        patterns = words.compactMap {
-            try? NSRegularExpression(pattern: "(?<![\\p{L}\\p{N}])\(NSRegularExpression.escapedPattern(for: Self.fold($0)))(?![\\p{L}\\p{N}])")
+        patterns = words.compactMap { word in
+            let phrase = Self.matchingPhrase(word)
+            guard !phrase.isEmpty else { return nil }
+            return try? NSRegularExpression(pattern: "(?<![\\p{L}\\p{N}])\(NSRegularExpression.escapedPattern(for: phrase))(?![\\p{L}\\p{N}])")
         }
     }
 
@@ -22,15 +24,28 @@ struct BlockedWords {
         return patterns.contains { $0.firstMatch(in: folded, range: range) != nil }
     }
 
-    // The word as typed, trimmed, or nil when it is empty or already in the list.
+    // Keep the entered spelling for display and compare entries by what they match.
     func normalized(_ word: String) -> String? {
         let trimmed = word.split(whereSeparator: \.isWhitespace).joined(separator: " ")
-        guard !trimmed.isEmpty, !words.contains(where: { Self.fold($0) == Self.fold(trimmed) }) else { return nil }
+        let phrase = Self.matchingPhrase(trimmed)
+        guard !phrase.isEmpty, !words.contains(where: { Self.matchingPhrase($0) == phrase }) else { return nil }
         return trimmed
+    }
+
+    private static func matchingPhrase(_ word: String) -> String {
+        let trimmed = word.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard trimmed.count > 1 else { return fold(trimmed) }
+        switch (trimmed.first, trimmed.last) {
+        case ("\"", "\""), ("“", "”"), ("'", "'"), ("‘", "’"):
+            return fold(String(trimmed.dropFirst().dropLast()))
+        default:
+            return fold(trimmed)
+        }
     }
 
     private static func fold(_ text: String) -> String {
         text.folding(options: [.caseInsensitive, .diacriticInsensitive, .widthInsensitive], locale: nil)
+            .split(whereSeparator: \.isWhitespace).joined(separator: " ")
     }
 
     static func load() -> BlockedWords {
@@ -74,7 +89,7 @@ struct BlockedWordsView: View {
                     .accessibilityLabel("Add")
                 }
             } footer: {
-                Text("Posts from Reddit, RSS and YouTube whose titles contain a blocked word are hidden. Matches whole words, ignoring case. Saved posts are still shown.")
+                Text("Posts from Reddit, RSS and YouTube are hidden when their titles contain a blocked word or phrase. Matching uses whole words and ignores case and spacing differences. Saved posts are still shown.")
             }
             if !store.blockedWords.words.isEmpty {
                 Section("Blocked") {
