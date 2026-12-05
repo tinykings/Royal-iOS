@@ -191,6 +191,13 @@ struct FeedListView<Trailing: View>: View {
                 } message: {
                     Text(store.subscribeError ?? "")
                 }
+                .alert("Couldn't send YouTube feedback", isPresented: Binding(
+                    get: { store.notInterestedError != nil && keys.contains(.youtubeHome) },
+                    set: { if !$0 { store.notInterestedError = nil } })) {
+                    Button("OK", role: .cancel) {}
+                } message: {
+                    Text(store.notInterestedError ?? "")
+                }
                 .navigationTitle(Trailing.self == EmptyView.self ? title : "")
                 .navigationBarTitleDisplayMode(.inline)
                 .toolbar {
@@ -355,9 +362,18 @@ struct FeedListView<Trailing: View>: View {
                     .tint(.pink)
                 subscribeButton(for: post)
             }
-            // Swiping right offers what a tap doesn't, per Settings.
+            // Keep the alternate open action first so a full swipe still opens it.
             .swipeActions(edge: .leading, allowsFullSwipe: true) {
                 alternateActions(for: post)
+                if keys.contains(.youtubeHome), store.canMarkNotInterested(post) {
+                    Button {
+                        Task { await store.markNotInterested(post) }
+                    } label: {
+                        Label("Not Interested", systemImage: "hand.thumbsdown")
+                    }
+                    .tint(.gray)
+                    .disabled(store.markingNotInterested.contains(post.id))
+                }
             }
             .contextMenu {
                 saveButton(for: post, isSaved: isSaved)

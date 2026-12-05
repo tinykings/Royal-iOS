@@ -30,6 +30,8 @@ enum FeedKey: Hashable, Codable {
 
 struct FeedState {
     var posts: [FeedPost] = []
+    // Session-specific YouTube commands, kept with Recommended and out of saved posts.
+    var notInterestedTokens: [String: String] = [:]
     var error: String?
     var loading = false
     var loaded = false
@@ -328,6 +330,35 @@ final class FeedStore: ObservableObject {
     // Why the last subscribe or unsubscribe failed, until it's dismissed.
     @Published var subscribeError: String?
 
+    @Published private(set) var markingNotInterested: Set<String> = []
+    @Published var notInterestedError: String?
+    // Also filter a refresh that started before YouTube confirmed the feedback.
+    private var dismissedRecommendations: Set<String> = []
+    private var recommendationAccountVersion = 0
+
+    func canMarkNotInterested(_ post: FeedPost) -> Bool {
+        state(.youtubeHome).notInterestedTokens[post.id] != nil
+    }
+
+    func markNotInterested(_ post: FeedPost) async {
+        guard let token = state(.youtubeHome).notInterestedTokens[post.id],
+              markingNotInterested.insert(post.id).inserted else { return }
+        let accountVersion = recommendationAccountVersion
+        defer { markingNotInterested.remove(post.id) }
+        do {
+            try await session.markNotInterested(feedbackToken: token)
+            guard accountVersion == recommendationAccountVersion else { return }
+            dismissedRecommendations.insert(post.id)
+            var feed = state(.youtubeHome)
+            feed.posts.removeAll { $0.id == post.id }
+            feed.notInterestedTokens.removeValue(forKey: post.id)
+            feeds[.youtubeHome] = feed
+        } catch {
+            guard accountVersion == recommendationAccountVersion else { return }
+            notInterestedError = error.localizedDescription
+        }
+    }
+
     // Whether the account follows the video's channel, as far as the app knows: changed here,
     // or with a video in the subscriptions feed.
     func isSubscribed(_ post: FeedPost) -> Bool {
@@ -400,20 +431,28 @@ final class FeedStore: ObservableObject {
 
     private func fetch(_ key: FeedKey) async {
         let state = state(key)
+        let accountVersion = recommendationAccountVersion
         do {
             let page = key == .rss ? try await fetchRSS() : try await session.posts(key)
             var posts = page.posts
+            var notInterestedTokens = page.notInterestedTokens
             // YouTube's Home mostly reshuffles below its first videos, which is all that fits on
             // screen, so videos the last fetch didn't have go first. This only orders this feed;
             // the All feed's new posts are tracked apart and never include recommendations.
             if key == .youtubeHome {
+                guard accountVersion == recommendationAccountVersion else { return }
+                posts.removeAll { dismissedRecommendations.contains($0.id) }
+                notInterestedTokens = notInterestedTokens.filter { !dismissedRecommendations.contains($0.key) }
                 let known = Set(state.posts.map(\.id))
                 posts = posts.filter { !known.contains($0.id) } + posts.filter { known.contains($0.id) }
             }
-            feeds[key] = FeedState(posts: posts, loaded: true, loadedAt: Date())
+            feeds[key] = FeedState(posts: posts, notInterestedTokens: notInterestedTokens, loaded: true, loadedAt: Date())
         } catch {
             // Keep earlier posts visible when a refresh fails.
-            feeds[key] = FeedState(posts: state.posts, error: error.localizedDescription, loaded: true, loadedAt: state.loadedAt)
+            guard key != .youtubeHome || accountVersion == recommendationAccountVersion else { return }
+            let current = self.state(key)
+            feeds[key] = FeedState(posts: current.posts, notInterestedTokens: current.notInterestedTokens,
+                                   error: error.localizedDescription, loaded: true, loadedAt: current.loadedAt)
         }
         loggedIn[key.source] = await session.isLoggedIn(key.source)
         if key == .youtube { Task { await retryWatchLaterRemovals() } }
@@ -665,6 +704,12 @@ final class FeedStore: ObservableObject {
 
     // Clears the source's login and drops its loaded posts.
     func logOut(_ source: FeedSource) async {
+        if source == .youtube {
+            recommendationAccountVersion &+= 1
+            dismissedRecommendations.removeAll()
+            notInterestedError = nil
+            feeds[.youtubeHome] = FeedState()
+        }
         await session.logOut(source)
         for key in feeds.keys where key.source == source {
             feeds[key] = FeedState()

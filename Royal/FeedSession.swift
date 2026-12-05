@@ -420,6 +420,24 @@ final class FeedSession: NSObject, WKNavigationDelegate, WKScriptMessageHandlerW
         }
     }
 
+    func markNotInterested(feedbackToken: String) async throws {
+        let body = try await youTubeAPI("feedback", [
+            "feedbackTokens": [feedbackToken],
+            "isFeedbackTokenUnencrypted": false,
+            "shouldMerge": false,
+        ], doing: "mark the video Not Interested")
+        struct Response: Decodable {
+            struct Feedback: Decodable {
+                let isProcessed: Bool?
+            }
+            let feedbackResponses: [Feedback]?
+        }
+        let response = try? JSONDecoder().decode(Response.self, from: Data(body.utf8))
+        guard response?.feedbackResponses?.first?.isProcessed == true else {
+            throw FeedError.failed("YouTube didn't confirm your feedback. Refresh Recommended and try again.")
+        }
+    }
+
     // Takes a video out of the account's Watch Later playlist, as the playlist's own
     // remove button does.
     func removeFromWatchLater(videoId: String) async throws {
@@ -514,6 +532,7 @@ final class FeedSession: NSObject, WKNavigationDelegate, WKScriptMessageHandlerW
 
     struct Page {
         let posts: [FeedPost]
+        var notInterestedTokens: [String: String] = [:]
     }
 
     // NSFW posts and subreddits are always left out.
@@ -551,7 +570,11 @@ final class FeedSession: NSObject, WKNavigationDelegate, WKScriptMessageHandlerW
         let result = try await run(sourcesScript + """
             const fetchers = {
               reddit: async () => ({ posts: await Royal.fetchReddit(limit, { sort, timeframe, subreddit, nsfw }) }),
-              youtube: async () => ({ posts: await Royal.fetchYouTube(limit, { feed }) }),
+              youtube: async () => {
+                const notInterestedTokens = {};
+                const posts = await Royal.fetchYouTube(limit, { feed, notInterestedTokens });
+                return { posts, notInterestedTokens };
+              },
             };
             try {
               return JSON.stringify(await fetchers[source]());
@@ -562,6 +585,7 @@ final class FeedSession: NSObject, WKNavigationDelegate, WKScriptMessageHandlerW
 
         struct Response: Decodable {
             let posts: [FeedPost]?
+            let notInterestedTokens: [String: String]?
             let error: String?
             let notLoggedIn: Bool?
         }
@@ -570,7 +594,7 @@ final class FeedSession: NSObject, WKNavigationDelegate, WKScriptMessageHandlerW
         if let error = response.error {
             throw response.notLoggedIn == true ? FeedError.notLoggedIn(error) : FeedError.failed(error)
         }
-        return Page(posts: response.posts ?? [])
+        return Page(posts: response.posts ?? [], notInterestedTokens: response.notInterestedTokens ?? [:])
     }
 }
 
