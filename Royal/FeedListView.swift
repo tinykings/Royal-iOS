@@ -6,6 +6,7 @@ struct FeedListView<Trailing: View>: View {
     @EnvironmentObject private var store: FeedStore
     @Environment(\.openURL) private var openURL
     @State private var browserURL: BrowserURL?
+    @State private var redditMedia: MediaSelection?
     @State private var scrolledAway = false
     // A refresh asked for by pulling the feed down; its status
     // shows in the header until a moment after it's done.
@@ -267,8 +268,17 @@ struct FeedListView<Trailing: View>: View {
                         // Clear so the feed shows behind while swiping the browser away.
                         .presentationBackground(.clear)
                 }
+                .fullScreenCover(item: $redditMedia) { selection in
+                    RedditMediaView(media: selection.media, title: selection.title)
+                }
             }
         }
+    }
+
+    private struct MediaSelection: Identifiable {
+        let media: RedditMedia
+        let title: String
+        var id: URL { media.url }
     }
 
     private static var topID: String { "top" }
@@ -350,7 +360,8 @@ struct FeedListView<Trailing: View>: View {
     private func postRow(_ post: FeedPost) -> some View {
         let isSaved = store.isSaved(post)
         return PostRow(post: post, showsSource: showsSource, showsDate: !savedOnly, layout: layout(for: post), saved: isSaved,
-                       fromWatchLater: isSaved && store.isFromWatchLater(post), playing: store.playingVideo?.id == post.id)
+                       fromWatchLater: isSaved && store.isFromWatchLater(post), playing: store.playingVideo?.id == post.id,
+                       onMediaTap: { redditMedia = MediaSelection(media: $0, title: post.title) })
             .contentShape(RoundedRectangle(cornerRadius: PostRow.cornerRadius))
             .contentShape(.contextMenuPreview, RoundedRectangle(cornerRadius: PostRow.cornerRadius))
             .listRowInsets(EdgeInsets(top: 5, leading: 16, bottom: 5, trailing: 16))
@@ -1196,6 +1207,7 @@ struct PostRow: View {
     var fromWatchLater = false
     // The video in the docked player; outlined so it's easy to find in the list.
     var playing = false
+    var onMediaTap: ((RedditMedia) -> Void)?
     @AppStorage(Preference.feedTextSize) private var textSize = FeedTextSize.standard
 
     static let cornerRadius: CGFloat = 14
@@ -1245,28 +1257,36 @@ struct PostRow: View {
         HStack(alignment: .top, spacing: 12) {
             details
             Spacer(minLength: 0)
-            if let thumbnail {
-                CachedImage(url: thumbnail) { image in
-                    if let image {
-                        image.resizable().scaledToFill()
-                    } else {
-                        Color.secondary.opacity(0.1)
+            if thumbnail != nil || redditMedia?.isVideo == true {
+                mediaTarget {
+                    Group {
+                        if let thumbnail {
+                            CachedImage(url: thumbnail) { image in
+                                if let image {
+                                    image.resizable().scaledToFill()
+                                } else {
+                                    Color.secondary.opacity(0.1)
+                                }
+                            }
+                        } else {
+                            Color.secondary.opacity(0.1)
+                        }
                     }
-                }
-                .frame(width: 96, height: 54)
-                .clipShape(RoundedRectangle(cornerRadius: 6))
-                .overlay(alignment: .bottomLeading) {
-                    if fromWatchLater { watchLaterBadge(.caption2) }
-                }
-                .overlay(alignment: .bottomTrailing) {
-                    if saved {
-                        Image(systemName: "heart.fill")
-                            .font(.caption2)
-                            .foregroundStyle(.pink)
-                            .padding(4)
-                            .background(.regularMaterial, in: Circle())
-                            .padding(4)
-                            .accessibilityLabel("Saved")
+                    .frame(width: 96, height: 54)
+                    .clipShape(RoundedRectangle(cornerRadius: 6))
+                    .overlay(alignment: .bottomLeading) {
+                        if fromWatchLater { watchLaterBadge(.caption2) }
+                    }
+                    .overlay(alignment: .bottomTrailing) {
+                        if saved {
+                            Image(systemName: "heart.fill")
+                                .font(.caption2)
+                                .foregroundStyle(.pink)
+                                .padding(4)
+                                .background(.regularMaterial, in: Circle())
+                                .padding(4)
+                                .accessibilityLabel("Saved")
+                        }
                     }
                 }
             }
@@ -1276,31 +1296,31 @@ struct PostRow: View {
     // Saving leaves the row's size alone, so the list doesn't jump: the heart goes on a list
     // thumbnail, or in the corner, where the meta line always leaves room for it.
     private var heartOnThumbnail: Bool {
-        layout != .cards && thumbnail != nil
+        layout != .cards && (thumbnail != nil || redditMedia?.isVideo == true)
     }
 
     // A large image across the top of the tile with the text below.
     private var card: some View {
         VStack(alignment: .leading, spacing: 0) {
-            if let thumbnail {
-                if post.videoId != nil {
-                    // Video thumbnails are letterboxed 4:3; crop them to the 16:9 frame.
-                    Color.clear
-                        .aspectRatio(16 / 9, contentMode: .fit)
-                        .overlay {
-                            CachedImage(url: thumbnail) { image in
-                                if let image {
-                                    image.resizable().scaledToFill()
-                                } else {
-                                    Color.secondary.opacity(0.1)
-                                }
+            if let thumbnail, post.videoId != nil {
+                // Video thumbnails are letterboxed 4:3; crop them to the 16:9 frame.
+                Color.clear
+                    .aspectRatio(16 / 9, contentMode: .fit)
+                    .overlay {
+                        CachedImage(url: thumbnail) { image in
+                            if let image {
+                                image.resizable().scaledToFill()
+                            } else {
+                                Color.secondary.opacity(0.1)
                             }
                         }
-                        .clipped()
-                        .overlay(alignment: .bottomLeading) {
-                            if fromWatchLater { watchLaterBadge(.caption) }
-                        }
-                } else {
+                    }
+                    .clipped()
+                    .overlay(alignment: .bottomLeading) {
+                        if fromWatchLater { watchLaterBadge(.caption) }
+                    }
+            } else if thumbnail != nil || redditMedia?.isVideo == true {
+                mediaTarget {
                     // Reddit and RSS images keep their own shape, capped so tall ones don't fill the
                     // screen; narrow ones sit on a blurred copy of themselves across the tile,
                     // so the sides match the image in light and dark mode rather than leaving
@@ -1309,17 +1329,20 @@ struct PostRow: View {
                     // when the image arrives; a list that resizes rows as you scroll back up
                     // jumps around.
                     Color.secondary.opacity(0.08)
-                        .aspectRatio(max(post.imageAspect ?? 4 / 3, Self.tallestImageAspect), contentMode: .fit)
+                        .aspectRatio(max(post.imageAspect ?? (redditMedia?.isVideo == true ? 16 / 9 : 4 / 3),
+                                         Self.tallestImageAspect), contentMode: .fit)
                         .overlay {
-                            CachedImage(url: thumbnail) { image in
-                                if let image {
-                                    image.resizable().scaledToFit()
-                                        .frame(maxWidth: .infinity, maxHeight: .infinity)
-                                        .background {
-                                            image.resizable().scaledToFill()
-                                                .blur(radius: 24, opaque: true)
-                                                .overlay(Color.black.opacity(0.15))
-                                        }
+                            if let thumbnail {
+                                CachedImage(url: thumbnail) { image in
+                                    if let image {
+                                        image.resizable().scaledToFit()
+                                            .frame(maxWidth: .infinity, maxHeight: .infinity)
+                                            .background {
+                                                image.resizable().scaledToFill()
+                                                    .blur(radius: 24, opaque: true)
+                                                    .overlay(Color.black.opacity(0.15))
+                                            }
+                                    }
                                 }
                             }
                         }
@@ -1328,6 +1351,28 @@ struct PostRow: View {
             }
             details
                 .padding(Self.inset)
+        }
+    }
+
+    private var redditMedia: RedditMedia? { post.redditMedia }
+
+    @ViewBuilder
+    private func mediaTarget<Content: View>(@ViewBuilder content: () -> Content) -> some View {
+        if let redditMedia, let onMediaTap {
+            content()
+                .overlay {
+                    if redditMedia.isVideo {
+                        Image(systemName: "play.circle.fill")
+                            .font(.title2)
+                            .foregroundStyle(.white, .black.opacity(0.6))
+                    }
+                }
+                .contentShape(Rectangle())
+                .onTapGesture { onMediaTap(redditMedia) }
+                .accessibilityLabel(redditMedia.isVideo ? "Play video" : "View image")
+                .accessibilityAddTraits(.isButton)
+        } else {
+            content()
         }
     }
 
@@ -1383,7 +1428,9 @@ struct PostRow: View {
     private var thumbnail: URL? {
         // hqdefault exists for every video; larger sizes can be missing.
         if let videoId = post.videoId { return URL(string: "https://i.ytimg.com/vi/\(videoId)/hqdefault.jpg") }
-        return post.image.flatMap(URL.init(string:))
+        if let preview = post.image.flatMap(URL.init(string:)) { return preview }
+        if case .image(let image, _)? = redditMedia { return image }
+        return nil
     }
 
     private var meta: String {

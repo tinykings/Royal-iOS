@@ -1,6 +1,55 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { CONFIG, fetchReddit, fetchSubscribedSubreddits, NotLoggedInError } from "./sources.js";
+import { CONFIG, fetchReddit, fetchSubscribedSubreddits, NotLoggedInError, parseRedditHome, redditForYouURL } from "./sources.js";
+
+test("Reddit Home follows the For You tab when Reddit opens Following by default", () => {
+  const home = "https://www.reddit.com/";
+  const links = [["/?feed=following", "Following"], ["/?feed=for_you", "For You"]].map(([href, textContent]) => ({
+    getAttribute: (name) => name === "href" ? href : null,
+    textContent,
+  }));
+  const document = { querySelectorAll: () => links };
+  assert.equal(redditForYouURL(document, home), home + "?feed=for_you");
+  assert.equal(redditForYouURL(document, home + "?feed=for_you"), null);
+});
+
+test("Reddit Home preserves displayed recommendations and extracts the original photo or playable video", () => {
+  const element = (attrs, select = () => null) => ({
+    getAttribute: (name) => attrs[name] ?? null,
+    querySelector: select,
+  });
+  const photoURL = "https://i.redd.it/photo.jpg";
+  const previewURL = "https://preview.redd.it/photo.jpg?width=640";
+  const MP4 = "https://packaged-media.redd.it/video/720.mp4";
+  const card = (id, community, attrs, select) => element({
+    id: `t3_${id}`, "post-title": id, "subreddit-prefixed-name": `r/${community}`,
+    permalink: `/r/${community}/comments/${id}/`, ...attrs,
+  }, select);
+  const photo = card("photo", "recommended", { "content-href": photoURL, score: "2" }, (selector) =>
+    selector.startsWith("img#post-image") ? element({ src: previewURL, width: "640", height: "480" }) : null);
+  const video = card("video", "followed", { score: "100" }, (selector) =>
+    selector.startsWith("shreddit-player") ? element({
+      poster: previewURL,
+      "packaged-media-json": JSON.stringify({ playbackMp4s: { permutations: [
+        { source: { url: "https://packaged-media.redd.it/video/360.mp4", dimensions: { height: 360 } } },
+        { source: { url: MP4, dimensions: { height: 720 } } },
+      ] } }),
+    }) : null);
+  const document = { querySelectorAll: () => [
+    card("adult", "excluded", { nsfw: "" }),
+    photo,
+    card("ad", "excluded", { promoted: "" }),
+    video,
+    photo,
+  ] };
+  const posts = parseRedditHome(document, 100);
+  assert.deepEqual(posts.map((post) => post.label), ["r/recommended", "r/followed"]);
+  assert.equal(posts[0].image, previewURL);
+  assert.equal(posts[0].imageAspect, 640 / 480);
+  assert.equal(posts[0].mediaImage, photoURL);
+  assert.equal(posts[1].mediaVideo, MP4);
+  assert.equal(parseRedditHome(document, 1).length, 1);
+});
 
 test("Reddit sort uses personalized Best and score-ranked Top with timeframe, and has no New", async () => {
   const originalFetch = globalThis.fetch;
@@ -78,7 +127,8 @@ test("Reddit images: previews, galleries, crossposts, fallbacks, missing images,
       json: async () => url.includes("/subreddits/mine/")
         ? { data: { children: [{ data: { display_name: "test" } }], after: null } }
         : { data: { children: [
-          { data: { name: "t3_a", subreddit: "a", permalink: "/r/a", ...cases[0][0] } },
+          { data: { name: "t3_a", subreddit: "a", permalink: "/r/a", ...cases[0][0],
+            media: { reddit_video: { hls_url: "https://v.redd.it/vid/HLSPlaylist.m3u8" } } } },
           { data: { name: "t3_b", subreddit: "b", permalink: "/r/b", media_metadata: { m: { s: { u: "https://i.redd.it/g.png", x: 500, y: 1000 } } },
             gallery_data: { items: [{ media_id: "m" }] } } },
           { data: { name: "t3_c", subreddit: "c", permalink: "/r/c", url: "https://i.redd.it/direct.webp" } },
@@ -86,7 +136,9 @@ test("Reddit images: previews, galleries, crossposts, fallbacks, missing images,
     });
     const [preview, gallery, direct] = await fetchReddit(3);
     assert.equal(preview.imageAspect, 640 / 480);
+    assert.equal(preview.mediaVideo, "https://v.redd.it/vid/HLSPlaylist.m3u8");
     assert.equal(gallery.imageAspect, 0.5);
+    assert.equal(gallery.mediaImage, "https://i.redd.it/g.png");
     assert.equal(direct.imageAspect, null);
   } finally {
     globalThis.fetch = originalFetch;

@@ -114,24 +114,26 @@ struct CombinedFeedView: View {
 }
 
 struct RedditFeedView: View {
-    // Starts on Best and stays on whichever sort was picked last.
-    @AppStorage(Preference.redditSort) private var sort = "best"
+    // The stored Best choice also opens For You after upgrading.
+    @AppStorage(Preference.redditSort) private var sort = "home"
     @EnvironmentObject private var store: FeedStore
-    // The one subreddit showing, or nil for everything followed. Starts on everything.
+    // The one subreddit showing, or nil for For You or Top Today.
     @State private var subreddit: String?
 
     var body: some View {
-        // Top is always today's. A single subreddit only has Top, since Reddit refuses its
-        // Hot and New; the sort picked for everything followed is kept for coming back.
+        let isTop = sort == "top"
         let key: FeedKey = subreddit.map { FeedKey.subreddit(name: $0) }
-            ?? .reddit(sort: sort, timeframe: "day")
+            ?? (isTop ? .reddit(sort: "top", timeframe: "day") : .redditHome)
         FeedListView(title: "Reddit", tab: .reddit, keys: [key],
                      // A subreddit's name takes up the room the sort's name would use.
-                     subtitle: subreddit != nil ? nil : sort == "top" ? "Top Today" : sort.capitalized,
+                     subtitle: subreddit != nil ? nil : isTop ? "Top Today" : "For You",
                      titleMenu: AnyView(subredditMenu)) {
             if subreddit == nil {
-                HeaderPicker(title: "Sort", selection: $sort, options: [
-                    HeaderOption(value: "best", icon: "rosette", title: "Best"),
+                HeaderPicker(title: "Show", selection: Binding(
+                    get: { sort == "top" ? "top" : "home" },
+                    set: { sort = $0 }
+                ), options: [
+                    HeaderOption(value: "home", icon: "house", title: "For You"),
                     HeaderOption(value: "top", icon: "trophy", title: "Top"),
                 ])
             }
@@ -146,7 +148,7 @@ struct RedditFeedView: View {
     private var subredditMenu: some View {
         Menu {
             Picker("Subreddit", selection: $subreddit) {
-                Text("All Subreddits").tag(String?.none)
+                Text(sort == "top" ? "All Subreddits" : "For You").tag(String?.none)
                 ForEach(store.subreddits, id: \.self) { name in
                     Text("r/\(name)").tag(String?.some(name))
                 }
@@ -161,13 +163,17 @@ struct RedditFeedView: View {
             }
             .foregroundStyle(.primary)
         }
-        .accessibilityLabel(subreddit.map { "Subreddit: \($0)" } ?? "Reddit, all subreddits")
+        .accessibilityLabel(subreddit.map { "Subreddit: \($0)" } ?? defaultFeedTitle)
     }
 
     // Shortened by hand since the header sizes its title to fit.
     private var subredditTitle: String {
-        guard let subreddit else { return "All Subreddits" }
+        guard let subreddit else { return defaultFeedTitle }
         return "r/" + (subreddit.count > 14 ? String(subreddit.prefix(13)) + "…" : subreddit)
+    }
+
+    private var defaultFeedTitle: String {
+        sort == "top" ? "All Subreddits" : "Reddit"
     }
 }
 

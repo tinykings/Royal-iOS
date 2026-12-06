@@ -149,7 +149,7 @@ struct SettingsView: View {
                         Picker("View", selection: $redditLayout) {
                             ForEach(FeedLayout.allCases) { Text($0.title).tag($0) }
                         }
-                        Picker("Tapping a post opens", selection: $redditOpen) {
+                        Picker("Tapping a post title opens", selection: $redditOpen) {
                             ForEach(OpenTarget.allCases) { Text($0.title).tag($0) }
                         }
                     } header: {

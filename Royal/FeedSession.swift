@@ -66,6 +66,9 @@ struct FeedPost: Codable, Identifiable {
     // YouTube only, on saved posts: saved by importing it from the account's Watch Later
     // playlist. Unsaving it takes it out of the playlist too.
     var watchLater: Bool? = nil
+    // Reddit's full-size image and playable stream, separate from the feed thumbnail.
+    var mediaImage: String? = nil
+    var mediaVideo: String? = nil
 }
 
 enum FeedError: LocalizedError {
@@ -155,7 +158,8 @@ final class FeedSession: NSObject, WKNavigationDelegate, WKScriptMessageHandlerW
               return res;
             };
             \(body)
-            return { fetchReddit, fetchSubscribedSubreddits, fetchYouTube, fetchYouTubeWatchLater, NotLoggedInError };
+            return { fetchReddit, redditForYouURL, parseRedditHome, fetchSubscribedSubreddits,
+                     fetchYouTube, fetchYouTubeWatchLater, NotLoggedInError };
             })();
 
             """
@@ -548,6 +552,12 @@ final class FeedSession: NSObject, WKNavigationDelegate, WKScriptMessageHandlerW
     }
 
     func posts(_ key: FeedKey, limit: Int = 100) async throws -> Page {
+        guard !sourcesScript.isEmpty else { throw FeedError.failed("sources.js missing from app bundle") }
+        if key == .redditHome {
+            guard await isLoggedIn(.reddit) else { throw FeedError.notLoggedIn("Reddit") }
+            let posts = try await RedditHomePage().posts(script: sourcesScript, limit: limit)
+            return Page(posts: posts)
+        }
         var arguments: [String: Any] = ["source": key.source.rawValue, "limit": limit, "subreddit": "",
                                         "nsfw": Self.showsNSFW]
         switch key {
@@ -566,7 +576,6 @@ final class FeedSession: NSObject, WKNavigationDelegate, WKScriptMessageHandlerW
         case .youtubeHome:
             arguments["feed"] = "home"
         }
-        guard !sourcesScript.isEmpty else { throw FeedError.failed("sources.js missing from app bundle") }
         let result = try await run(sourcesScript + """
             const fetchers = {
               reddit: async () => ({ posts: await Royal.fetchReddit(limit, { sort, timeframe, subreddit, nsfw }) }),

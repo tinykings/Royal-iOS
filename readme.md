@@ -8,13 +8,13 @@ iOS app combining Reddit, RSS feeds, and your YouTube subscriptions in one feed.
 
 - Tabs for RSS, Reddit, a combined **All** feed, YouTube, and settings. Each source can be turned off in Settings. Posts can be saved for later.
 - **RSS**: any RSS 2.0, RSS 1.0 or Atom feeds, newest first, as cards with each item's image from the feed, or as a list. New installs start with Hacker News stories over 150 points ([hnrss](https://hnrss.org/)), Krebs on Security, Pitchfork's Best New Albums and The Verge. Manage feeds from the tab's list button or Settings › RSS › Feeds: paste a feed's address, or a website's to look up the feeds it offers; swipe to remove, drag to reorder; import or export an OPML file. Tapping an item opens its link; an item with its own comments page, like a Hacker News story, offers it on a swipe right or press and hold.
-- **Reddit**: **Best** or **Top** (today), from the subreddits you follow only, or **Top** (today) from one of them picked from the menu at the top.
+- **Reddit** offers **For You** from your signed-in Reddit Home feed, including recommended communities. **Top Today** shows posts from your followed subreddits or the one you pick from the menu. Tap a photo to zoom in or a video to play it full-screen. Tap the post title to open the link or comments, depending on your settings.
 - **YouTube**: your **Subscriptions** or the **Recommended** videos from your Home page, with any that are new since the last refresh first.
 - **Watch Later**: Settings › YouTube › Import Watch Later from YouTube saves the videos in your Watch Later playlist that aren't saved yet, with a clock on the thumbnail. It runs only when tapped, so a playlist full of videos already watched doesn't fill Saved. Unsaving an imported video takes it out of Watch Later too (retried on returning to the app if YouTube can't be reached). It only goes one way: saving a video in Royal doesn't add it to Watch Later, and removing one from Watch Later on YouTube leaves it saved.
 - Uses your Reddit and YouTube logins from in-app sign-in pages—no API keys or OAuth setup. Reddit links open with that login, so you can vote and reply.
 - Plays YouTube videos in-app.
 - **iCloud sync**: saved posts, and the posts the All feed has shown, sync through your private iCloud database (CloudKit) between your devices, and saved posts appear on [Royal Saved](saved/README.md) on the web ([format](docs/sync-schema.md)). It uses the Apple Account signed in to iCloud; until one is, saves stay on the device. The RSS feed list is backed up to iCloud key-value storage, so it returns on a new device or after reinstalling and follows changes made on your other devices (the most recent change wins).
-- Caps Reddit posts at five per subreddit, except when viewing a single subreddit; excludes pinned and NSFW posts.
+- Caps Reddit posts at five per subreddit in All and the combined Top Today view. Excludes pinned and NSFW posts.
 - The All feed's Reddit posts are a mix: today's Top read four pages down, together with Best, ordered so every subreddit's highest-scoring post comes before any subreddit's second. Top's first page alone is mostly the busiest subreddits, which left the quieter ones out. Best can bring in a post older than a day.
 - The All feed puts posts new since the previous refresh first, then a line with that refresh's time and the posts from before it. Feeds only refresh when pulled down; tap the current tab to jump to the top.
 
@@ -32,7 +32,7 @@ Select your signing team, then build and run on a simulator or device.
 
 ## How it works
 
-Fetching and parsing lives in `sources.js`. A build phase copies it into the app bundle, and `FeedSession` runs it in a hidden `WKWebView`, routing its `fetch()` calls through `URLSession` with the web view's login cookies. RSS feeds can be on any site, so they are fetched natively in `RSSFeeds.swift` instead, with no cookies, and parsed with `XMLParser`. Requests go directly to Reddit, YouTube, and each feed's own site; there is no backend.
+Fetching and parsing lives in `sources.js`. A build phase copies it into the app bundle, and `FeedSession` runs it in a hidden `WKWebView`, routing its `fetch()` calls through `URLSession` with the web view's login cookies. For You reads the posts rendered by Reddit's Home page in a web view that shares the in-app login. RSS feeds can be on any site, so they are fetched natively in `RSSFeeds.swift` instead, with no cookies, and parsed with `XMLParser`. Requests go directly to Reddit, YouTube, and each feed's own site; there is no backend.
 
 RSS replaced the Hacker News tab. Stored `hn` sources, settings and saved posts read as RSS, and hnrss items keep their Hacker News ids (`hn_<id>`), so earlier saves and seen posts carry over.
 

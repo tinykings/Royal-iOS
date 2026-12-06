@@ -22,6 +22,7 @@ enum FeedKey: Hashable, Codable {
     // with Best, spread across subreddits so the busiest don't crowd out the rest
     // (the "mix" sort in sources.js).
     static let redditMix = FeedKey.reddit(sort: "mix", timeframe: "day")
+    static let redditHome = FeedKey.reddit(sort: "home", timeframe: "day")
 
     // The combined page: the Reddit mix, the RSS feeds, YouTube subscriptions.
     // FeedStore.combinedKeys leaves out the sources turned off in Settings.
@@ -335,6 +336,7 @@ final class FeedStore: ObservableObject {
     // Also filter a refresh that started before YouTube confirmed the feedback.
     private var dismissedRecommendations: Set<String> = []
     private var recommendationAccountVersion = 0
+    private var redditAccountVersion = 0
 
     func canMarkNotInterested(_ post: FeedPost) -> Bool {
         state(.youtubeHome).notInterestedTokens[post.id] != nil
@@ -432,8 +434,10 @@ final class FeedStore: ObservableObject {
     private func fetch(_ key: FeedKey) async {
         let state = state(key)
         let accountVersion = recommendationAccountVersion
+        let redditVersion = redditAccountVersion
         do {
             let page = key == .rss ? try await fetchRSS() : try await session.posts(key)
+            guard key.source != .reddit || redditVersion == redditAccountVersion else { return }
             var posts = page.posts
             var notInterestedTokens = page.notInterestedTokens
             // YouTube's Home mostly reshuffles below its first videos, which is all that fits on
@@ -450,6 +454,7 @@ final class FeedStore: ObservableObject {
         } catch {
             // Keep earlier posts visible when a refresh fails.
             guard key != .youtubeHome || accountVersion == recommendationAccountVersion else { return }
+            guard key.source != .reddit || redditVersion == redditAccountVersion else { return }
             let current = self.state(key)
             feeds[key] = FeedState(posts: current.posts, notInterestedTokens: current.notInterestedTokens,
                                    error: error.localizedDescription, loaded: true, loadedAt: current.loadedAt)
@@ -704,6 +709,7 @@ final class FeedStore: ObservableObject {
 
     // Clears the source's login and drops its loaded posts.
     func logOut(_ source: FeedSource) async {
+        if source == .reddit { redditAccountVersion &+= 1 }
         if source == .youtube {
             recommendationAccountVersion &+= 1
             dismissedRecommendations.removeAll()

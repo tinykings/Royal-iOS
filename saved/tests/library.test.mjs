@@ -48,3 +48,12 @@ test("a post's channel is kept, so a save round-tripped through the web loses no
   assert.equal(normalizePost(video).channelId, "UC1234567890123456789012");
   assert.equal("channelId" in normalizePost(post("youtube", "v", { channelId: 5 })), false);
 });
+
+test("a Reddit save keeps its full-size image and playable video URLs", () => {
+  const mediaImage = "https://i.redd.it/photo.jpg";
+  const mediaVideo = "https://v.redd.it/video/HLSPlaylist.m3u8";
+  const state = setSaved(emptyState(), post("reddit", "media", { mediaImage, mediaVideo }), true);
+  assert.equal(savedPosts(state)[0].mediaImage, mediaImage);
+  assert.equal(savedPosts(state)[0].mediaVideo, mediaVideo);
+  assert.equal(normalizePost(post("reddit", "media", { mediaVideo: "file:///video.mp4" })).mediaVideo, null);
+});

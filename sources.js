@@ -1,7 +1,8 @@
 // Fetching and normalizing posts from Reddit and YouTube. RSS feeds are fetched
 // natively (Royal/RSSFeeds.swift), without the login cookies these requests use.
 // Every post is normalized to:
-//   { source, id, title, url, commentsUrl, score, comments, created, label, image?, imageAspect?, nsfw? }
+//   { source, id, title, url, commentsUrl, score, comments, created, label, image?, imageAspect?,
+//     mediaImage?, mediaVideo?, nsfw? }
 
 export const CONFIG = {
   totalItems: 100,
@@ -37,11 +38,11 @@ async function requireSubscriptions() {
   if (data.data.children.length === 0) throw new NotLoggedInError("no followed subreddits");
 }
 
-function imageUrl(value) {
+function imageUrl(value, base) {
   if (typeof value !== "string") return null;
   const decoded = value.replace(/&amp;/g, "&");
   try {
-    const url = new URL(decoded);
+    const url = new URL(decoded, base);
     return url.protocol === "https:" ? url.href : null;
   } catch {
     return null;
@@ -72,6 +73,113 @@ function redditImage(post) {
     ?? (/\.(?:jpe?g|png|gif|webp)(?:[?#]|$)/i.test(direct ?? "") ? sizedImage(direct) : null)
     ?? (post.crosspost_parent_list?.[0] ? redditImage(post.crosspost_parent_list[0]) : null)
     ?? sizedImage(post.thumbnail, post.thumbnail_width, post.thumbnail_height);
+}
+
+function redditVideoURL(value) {
+  const url = imageUrl(value);
+  if (!url) return null;
+  const { hostname, pathname } = new URL(url);
+  if (/\.(?:mp4|m3u8|mov)$/i.test(pathname)) return url;
+  const redditVideo = /^\/([a-z0-9]+)(?:\/DASHPlaylist\.mpd|\/)?$/i.exec(pathname);
+  return hostname === "v.redd.it" && redditVideo
+    ? `https://v.redd.it/${redditVideo[1]}/HLSPlaylist.m3u8` : null;
+}
+
+function redditMedia(post) {
+  const preview = post.preview?.images?.[0]?.source;
+  const galleryId = post.gallery_data?.items?.[0]?.media_id;
+  const gallery = post.media_metadata?.[galleryId]?.s;
+  const direct = post.url_overridden_by_dest ?? post.url;
+  const video = post.secure_media?.reddit_video ?? post.media?.reddit_video ?? post.preview?.reddit_video_preview;
+  const parent = post.crosspost_parent_list?.[0];
+  const inherited = parent ? redditMedia(parent) : {};
+  return {
+    mediaImage: imageUrl(gallery?.u)
+      ?? (/\.(?:jpe?g|png|gif|webp|avif)(?:[?#]|$)/i.test(direct ?? "") ? imageUrl(direct) : null)
+      ?? imageUrl(preview?.url) ?? inherited.mediaImage ?? null,
+    mediaVideo: redditVideoURL(video?.hls_url) ?? redditVideoURL(video?.fallback_url)
+      ?? redditVideoURL(direct)
+      ?? inherited.mediaVideo ?? null,
+  };
+}
+
+// Reddit can remember Following as the homepage default. Use the homepage's own
+// For You link, since the query parameter and tab label can vary with its rollout.
+export function redditForYouURL(document, currentURL) {
+  const links = Array.from(document.querySelectorAll("a[href]"), (link) => ({
+    url: imageUrl(link.getAttribute("href"), currentURL),
+    name: link.textContent.trim().toLowerCase(),
+  })).filter(({ url }) => url && new URL(url).origin === REDDIT);
+  const isFollowing = ({ url, name }) => name === "following" || new URL(url).searchParams.get("feed") === "following";
+  if (!links.some(isFollowing)) return null;
+  const forYou = links.find(({ url, name }) => {
+    const target = new URL(url);
+    return ["for-you", "for_you", "foryou", "home"].includes(target.searchParams.get("feed"))
+      || (["for you", "discover", "explore"].includes(name) && /^\/(?:home\/?|for-you\/?)?$/.test(target.pathname));
+  });
+  return forYou?.url === currentURL ? null : forYou?.url ?? null;
+}
+
+function packagedRedditVideo(player) {
+  const encoded = player?.getAttribute("packaged-media-json");
+  if (!encoded) return null;
+  try {
+    const variants = JSON.parse(encoded).playbackMp4s?.permutations ?? [];
+    return variants.map(({ source }) => source)
+      .filter((source) => imageUrl(source?.url))
+      .sort((a, b) => (b.dimensions?.height ?? 0) - (a.dimensions?.height ?? 0))[0]?.url ?? null;
+  } catch {
+    return null;
+  }
+}
+
+// Read the same posts Reddit renders in its signed-in web Home feed, in display order.
+// Its legacy Best listing does not include the homepage's community recommendations.
+export function parseRedditHome(document, limit) {
+  const cards = document.querySelectorAll("shreddit-post");
+  if (!cards.length) return null;
+  const posts = [];
+  const seen = new Set();
+  for (const card of cards) {
+    const attr = (name) => card.getAttribute(name);
+    const id = attr("id") ?? attr("post-id");
+    const title = attr("post-title");
+    const label = attr("subreddit-prefixed-name");
+    const permalink = attr("permalink");
+    if (!/^t3_\w+$/.test(id ?? "") || !title || !/^r\/\w+$/.test(label ?? "")
+        || !/^\/r\/\w+\/comments\//.test(permalink ?? "") || seen.has(id)
+        || ["promoted", "is-promoted", "stickied", "nsfw", "over-18"].some((name) => {
+          const value = attr(name);
+          return value !== null && value !== "false";
+        })) continue;
+    const commentsUrl = new URL(permalink, REDDIT).href;
+    const url = imageUrl(attr("content-href"), REDDIT) ?? commentsUrl;
+    const player = card.querySelector("shreddit-player, shreddit-player-2, video");
+    const video = packagedRedditVideo(player)
+      ?? player?.getAttribute("src") ?? player?.querySelector("source[src]")?.getAttribute("src");
+    const poster = player?.getAttribute("poster");
+    const image = card.querySelector("img#post-image, img.preview-img, img.i18n-post-media-img, gallery-carousel img, [slot='thumbnail'] img");
+    const thumbnail = image?.getAttribute("src") ?? image?.getAttribute("data-lazy-src");
+    const lightbox = card.querySelector("img.media-lightbox-img")?.getAttribute("src");
+    const original = card.querySelector("a[href^='https://i.redd.it/']")?.getAttribute("href");
+    const mediaImage = imageUrl(original)
+      ?? (/\.(?:jpe?g|png|gif|webp|avif)(?:[?#]|$)/i.test(url) ? url : null)
+      ?? imageUrl(lightbox) ?? imageUrl(thumbnail);
+    const mediaVideo = redditVideoURL(video) ?? redditVideoURL(url);
+    const created = Date.parse(attr("created-timestamp"));
+    seen.add(id);
+    posts.push({
+      source: "reddit", id, title, url, commentsUrl, label,
+      score: attr("score") === null ? null : Number(attr("score")),
+      comments: attr("comment-count") === null ? null : Number(attr("comment-count")),
+      created: Number.isFinite(created) ? created / 1000 : null,
+      image: imageUrl(poster) ?? imageUrl(thumbnail) ?? mediaImage,
+      imageAspect: aspect(image?.getAttribute("width"), image?.getAttribute("height")),
+      mediaImage, mediaVideo,
+    });
+    if (posts.length >= limit) break;
+  }
+  return posts;
 }
 
 // The followed subreddits, A to Z. Followed people are left out, and NSFW subreddits unless
@@ -188,6 +296,7 @@ export async function fetchReddit(limit, { sort = "best", timeframe = CONFIG.red
       image: image?.url ?? null,
       imageAspect: image?.aspect ?? null,
       nsfw: Boolean(p.over_18),
+      ...redditMedia(p),
     });
     if (picked.length >= limit) break;
   }
