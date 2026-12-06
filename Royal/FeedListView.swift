@@ -1261,7 +1261,7 @@ struct PostRow: View {
                 mediaTarget {
                     Group {
                         if let thumbnail {
-                            CachedImage(url: thumbnail) { image in
+                            CachedImage(url: thumbnail, fallbackURL: post.redditImageURL) { image in
                                 if let image {
                                     image.resizable().scaledToFill()
                                 } else {
@@ -1333,7 +1333,7 @@ struct PostRow: View {
                                          Self.tallestImageAspect), contentMode: .fit)
                         .overlay {
                             if let thumbnail {
-                                CachedImage(url: thumbnail) { image in
+                                CachedImage(url: thumbnail, fallbackURL: post.redditImageURL) { image in
                                     if let image {
                                         image.resizable().scaledToFit()
                                             .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -1342,6 +1342,9 @@ struct PostRow: View {
                                                     .blur(radius: 24, opaque: true)
                                                     .overlay(Color.black.opacity(0.15))
                                             }
+                                    } else {
+                                        // Keep the image-loading task mounted while the cache is empty.
+                                        Color.clear
                                     }
                                 }
                             }
@@ -1428,9 +1431,7 @@ struct PostRow: View {
     private var thumbnail: URL? {
         // hqdefault exists for every video; larger sizes can be missing.
         if let videoId = post.videoId { return URL(string: "https://i.ytimg.com/vi/\(videoId)/hqdefault.jpg") }
-        if let preview = post.image.flatMap(URL.init(string:)) { return preview }
-        if case .image(let image, _)? = redditMedia { return image }
-        return nil
+        return post.image.flatMap(URL.init(string:)) ?? post.redditImageURL
     }
 
     private var meta: String {
@@ -1501,10 +1502,17 @@ enum ImageCache {
         images.object(forKey: url as NSURL)
     }
 
-    static func load(_ url: URL) async -> UIImage? {
+    static func load(_ url: URL, fallback: URL? = nil) async -> UIImage? {
+        if let image = await loadImage(url) { return image }
+        guard !Task.isCancelled, let fallback, fallback != url else { return nil }
+        return await loadImage(fallback)
+    }
+
+    private static func loadImage(_ url: URL) async -> UIImage? {
         if let image = image(for: url) { return image }
-        guard let (data, _) = try? await URLSession.shared.data(from: url),
-              let decoded = UIImage(data: data) else { return nil }
+        guard let (data, response) = try? await URLSession.shared.data(from: url) else { return nil }
+        if let http = response as? HTTPURLResponse, !(200..<300).contains(http.statusCode) { return nil }
+        guard let decoded = UIImage(data: data) else { return nil }
         // Decode off the main thread so the first display doesn't hitch the scroll.
         let image = await decoded.byPreparingForDisplay() ?? decoded
         let pixels = image.size.width * image.scale * image.size.height * image.scale
@@ -1515,15 +1523,18 @@ enum ImageCache {
 
 struct CachedImage<Content: View>: View {
     let url: URL
+    var fallbackURL: URL? = nil
     @ViewBuilder let content: (Image?) -> Content
-    @State private var loaded: (url: URL, image: UIImage)?
+    @State private var loaded: (sources: [URL?], image: UIImage)?
 
     var body: some View {
-        let image = loaded?.url == url ? loaded?.image : ImageCache.image(for: url)
+        let sources = [url, fallbackURL]
+        let image = loaded?.sources == sources ? loaded?.image : ImageCache.image(for: url)
         content(image.map { Image(uiImage: $0) })
-            .task(id: url) {
-                guard image == nil, let fetched = await ImageCache.load(url) else { return }
-                loaded = (url, fetched)
+            .task(id: sources) {
+                guard image == nil, let fetched = await ImageCache.load(url, fallback: fallbackURL),
+                      !Task.isCancelled else { return }
+                loaded = (sources, fetched)
             }
     }
 }

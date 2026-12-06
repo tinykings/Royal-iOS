@@ -35,11 +35,16 @@ extension FeedPost {
                 return .video(link.appendingPathComponent("HLSPlaylist.m3u8"))
             }
         }
-        let directImage = link.flatMap { url in
-            ["jpg", "jpeg", "png", "gif", "webp", "avif"].contains(url.pathExtension.lowercased()) ? url : nil
-        }
-        guard let fullSize = Self.mediaURL(mediaImage) ?? directImage ?? preview else { return nil }
+        guard let fullSize = redditImageURL ?? preview else { return nil }
         return .image(fullSize, preview: preview)
+    }
+
+    var redditImageURL: URL? {
+        guard source == .reddit else { return nil }
+        if let original = Self.mediaURL(mediaImage) { return original }
+        guard let link = Self.mediaURL(url),
+              ["jpg", "jpeg", "png", "gif", "webp", "avif"].contains(link.pathExtension.lowercased()) else { return nil }
+        return link
     }
 
     private static func mediaURL(_ value: String?) -> URL? {
@@ -127,10 +132,7 @@ private struct RedditImageView: View {
             }
         }
         .task(id: url) {
-            var loaded = await ImageCache.load(url)
-            if loaded == nil, let preview, preview != url {
-                loaded = await ImageCache.load(preview)
-            }
+            let loaded = await ImageCache.load(url, fallback: preview)
             guard !Task.isCancelled else { return }
             image = loaded
             failed = loaded == nil
