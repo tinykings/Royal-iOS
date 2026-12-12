@@ -4,11 +4,11 @@ import XCTest
 // The sync rules in docs/sync-schema.md, on the plain values SavedSync pushes and pulls.
 final class SavedSyncLibraryTests: XCTestCase {
     private func post(_ id: String, source: FeedSource = .reddit, url: String? = nil,
-                      videoId: String? = nil, watchLater: Bool? = nil) -> FeedPost {
+                      videoId: String? = nil) -> FeedPost {
         FeedPost(source: source, id: id, title: "Title \(id)", url: url ?? "https://example.com/\(id)",
                  commentsUrl: "https://example.com/\(id)#c", label: "r/test", score: nil, comments: nil,
                  created: nil, image: nil, imageAspect: nil, videoId: videoId, published: nil,
-                 publishedAt: nil, nsfw: nil, watchLater: watchLater)
+                 publishedAt: nil, nsfw: nil)
     }
 
     func testSavingAndUnsavingLeavesATombstoneWithThePost() {
@@ -81,15 +81,12 @@ final class SavedSyncLibraryTests: XCTestCase {
         XCTAssertNotNil(library.entries["pending"])
     }
 
-    func testAWatchLaterVideoKeepsItsMarkThroughAnUnsaveUntilCleared() {
-        var library = SavedSyncLibrary()
-        let video = post("yt_abcdefghijk", source: .youtube, videoId: "abcdefghijk", watchLater: true)
-        library.setSaved(video, true)
-        library.setSaved(post("yt_abcdefghijk", source: .youtube, videoId: "abcdefghijk"), false)
-        XCTAssertEqual(library.watchLaterRemovals, ["abcdefghijk"])
-        library.clearWatchLater(postID: "yt_abcdefghijk")
-        XCTAssertEqual(library.watchLaterRemovals, [])
-        XCTAssertNotNil(library.dirty["yt_abcdefghijk"], "the cleared mark is sent")
+    func testLegacyWatchLaterSaveRemainsAnOrdinaryVideo() {
+        let json = #"{"source":"youtube","id":"yt_abcdefghijk","title":"Video","url":"https://www.youtube.com/watch?v=abcdefghijk","commentsUrl":"https://www.youtube.com/watch?v=abcdefghijk","label":"Channel","videoId":"abcdefghijk","watchLater":true}"#
+        let save = SavedSyncCodec.decode(recordName: "saved.yt_abcdefghijk", postID: "yt_abcdefghijk", post: json,
+                                         savedAt: "2026-11-10T22:04:05.123Z", isSaved: 1, schemaVersion: 1)
+        XCTAssertEqual(save?.post.videoId, "abcdefghijk")
+        XCTAssertEqual(save?.isSaved, true)
     }
 
     func testZoneLossKeepsIntentionsAndResendsSeen() {

@@ -53,11 +53,10 @@ struct ContentView: View {
         }
         // Feeds open as they were left, so check logins apart from loading them.
         .task { await store.refreshLoginStatus() }
-        // Saved-post sync has no background timer; it catches up here, as do Watch Later removals.
+        // Catch up on saved posts when the app becomes active.
         .onChange(of: scenePhase) { _, phase in
             if phase == .active {
                 store.savedSync.scheduleSync(after: 0)
-                Task { await store.retryWatchLaterRemovals() }
             } else if phase == .background {
                 // The sync library's routine writes wait a moment; don't leave one waiting.
                 store.savedSync.writeNow()

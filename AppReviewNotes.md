@@ -11,7 +11,7 @@ SCREEN RECORDING
 Recorded on [iPhone model], iOS [version], starting from launch.
 
 1. PURPOSE AND AUDIENCE
-Royal is a reader for people who follow Reddit, RSS feeds, and YouTube and want one place to catch up. It shows posts from the subreddits a user already follows, items from RSS feeds the user adds (by default Hacker News stories, Krebs on Security, Pitchfork's Best New Albums and The Verge), and new uploads from the user's YouTube subscriptions, in separate tabs and in a combined "All" feed that marks what is new since the last visit. Users can save posts for later (synced through the user's private iCloud database) and play YouTube videos in the app. It is for adults who already use these services; it has no algorithmic recommendations, ads, or tracking.
+Royal combines Reddit, RSS and YouTube subscriptions in one feed. Users can also browse YouTube recommendations, save posts to their private iCloud database and play videos in the app.
 
 2. HOW TO USE / DEMO ACCOUNTS
 - RSS works with no login: turn on RSS in Settings > Sources, then open the RSS tab. Its list button, or Settings > RSS > Feeds, looks up and adds feeds from a feed's or website's address, removes them, and imports or exports OPML files.
@@ -24,24 +24,24 @@ Royal is a reader for people who follow Reddit, RSS feeds, and YouTube and want 
   Password: [demo password]
   [If Google asks for verification, use: ... / contact: phone or email]
   This account subscribes to several channels, so the YouTube tab fills in.
-- Tap a Reddit post to open its link or comments, (choosable in Settings) or an RSS item to open its link; long-press for the other (comments, for Hacker News items), plus Save. Tap the heart to save; see them via the All tab's header menu > Saved. Tap the current tab to scroll to the top, and again to refresh.
+- Swipe left or long-press to save. Open Saved from the All tab’s header menu. Tap the current tab to scroll to the top. Pull down to refresh.
 
-ACCOUNTS: Royal has no accounts of its own and no server. Logging in happens on Reddit's and Google's own web pages inside the app; Royal never sees or stores passwords. Settings has a Log Out button for each service, which clears that service's session from the app. Account creation and deletion for Reddit and Google are handled by those services, not by Royal.
+ACCOUNTS: Royal has no accounts or backend. Sign in through Reddit and Google webpages. Settings > Log Out clears the service’s session. Account creation and deletion are handled by each service.
 
-USER-GENERATED CONTENT: Royal does not host or let users post content of its own. It shows content from Reddit, the RSS feeds the user chooses, and YouTube. NSFW and pinned Reddit posts are always excluded, along with NSFW subreddits. Reporting and blocking use each service's own tools: Reddit posts and RSS items open on their own sites (Reddit opens logged in), where users can report posts and block users; [describe any in-app hide/report/block added for this build].
+USER-GENERATED CONTENT: Royal displays third-party posts. Users can filter titles by blocked words and use the original sites for reporting and blocking. Royal excludes posts marked NSFW.
 
 3. EXTERNAL SERVICES
 - Reddit (reddit.com): post listings for the user's followed subreddits, with the user's own login.
 - RSS feeds the user adds, fetched from each feed's own site with no cookies (by default hnrss.org, krebsonsecurity.com, pitchfork.com and theverge.com).
-- YouTube / Google (youtube.com, accounts.google.com): the user's subscription feed and sign-in; videos play through YouTube's embedded player.
-- Apple CloudKit (the user's private iCloud database): syncs saved posts, and which posts the All feed has shown, between the user's devices, and shows saved posts on the Royal Saved website (royal.tinyk.ing/saved) when the user signs in there with Apple. It uses the Apple Account signed in to iCloud; Settings > Sync shows its state. The RSS feed list is backed up to iCloud key-value storage. Data stays in the user's own iCloud account; there is no Royal server.
-No analytics, ads, AI services, payment processors, or backend of our own. There are no in-app purchases.
+- YouTube / Google: sign-in, subscriptions, recommendations, subscribe/unsubscribe and Not Interested. Videos use YouTube’s embedded player with a mobile watch page fallback.
+- Apple CloudKit syncs saved posts and seen IDs in the user’s private database. Royal Saved (royal.tinyk.ing/saved) uses Apple sign-in to access saved posts. iCloud key-value storage backs up RSS feed lists.
+ADVERTISING: Royal has no advertising SDK and sells no ad placements. YouTube may show ads during in-app playback. Third-party sites opened in Royal may also display ads.
 
 4. REGIONAL DIFFERENCES
-The app works the same in all regions. Content comes from Reddit, RSS feeds, and YouTube, so it is unavailable where those services are blocked, and in some regions (e.g. the EU) Google may show a consent prompt during YouTube sign-in. The interface is English only.
+The interface is English only. Availability depends on each service and region. Google may show a consent prompt.
 
 5. REGULATED INDUSTRY / THIRD-PARTY MATERIAL
-Royal is not in a regulated industry. It shows third-party content the way a browser does: each user sees content from their own accounts, signed in with their own credentials, with links back to the original posts. It does not download, re-host, or redistribute that content. YouTube videos play only through YouTube's official embedded player.
+Royal links to original posts and uses the user’s signed-in sessions for Reddit and YouTube. It does not re-host videos.
 
 Privacy policy: https://tinykings.github.io/Royal-iOS/#privacy
 Source code: https://github.com/tinykings/Royal-iOS

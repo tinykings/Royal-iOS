@@ -163,23 +163,6 @@ final class SavedSync: ObservableObject {
         scheduleSync()
     }
 
-    // Several saves at once, as a Watch Later import makes, written once.
-    func save(_ items: [SavedPost]) {
-        guard isActive, !items.isEmpty else { return }
-        for item in items { library.setSaved(item.post, true, now: item.savedAt) }
-        savedChanged = true
-        persist(now: true)
-        scheduleSync()
-    }
-
-    // An unsaved Watch Later video is out of the playlist now.
-    func clearWatchLater(postID: String) {
-        guard isActive else { return }
-        library.clearWatchLater(postID: postID)
-        persist(now: true)
-        scheduleSync()
-    }
-
     // Saves made on this device before sync turned on.
     func importLocal(_ saved: [SavedPost]) {
         guard isActive, library.importLocal(saved) else { return }

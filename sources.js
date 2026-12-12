@@ -432,10 +432,7 @@ function youTubeVideos(root, limit, posts = [], notInterestedTokens) {
     const token = endpoint?.continuationCommand?.token
       ?? endpoint?.commandExecutorCommand?.commands?.find((c) => c.continuationCommand)?.continuationCommand?.token;
     if (typeof token === "string") continuation ??= token;
-    // Playlists (Watch Later) list their videos as playlistVideoRenderers, with views and
-    // age together in videoInfo: "12K views • 3 days ago".
-    const playlistVideo = node.playlistVideoRenderer;
-    const video = node.videoRenderer ?? node.gridVideoRenderer ?? playlistVideo;
+    const video = node.videoRenderer ?? node.gridVideoRenderer;
     const lockup = node.lockupViewModel;
     const id = video?.videoId ?? (lockup?.contentType === "LOCKUP_CONTENT_TYPE_VIDEO" ? lockup.contentId : null);
     if (typeof id === "string" && /^[\w-]{11}$/.test(id) && !ids.has(id)) {
@@ -449,8 +446,7 @@ function youTubeVideos(root, limit, posts = [], notInterestedTokens) {
           label: text(video?.ownerText ?? video?.shortBylineText ?? video?.longBylineText)
             || text(metadata?.metadata?.contentMetadataViewModel?.metadataRows?.[0]?.metadataParts?.[0]?.text)
             || "YouTube",
-          published: text(video?.publishedTimeText) || lockupAge(metadata)
-            || (playlistVideo?.videoInfo?.runs ?? []).map((r) => r.text.trim()).find((part) => /\bago$/i.test(part)) || "",
+          published: text(video?.publishedTimeText) || lockupAge(metadata) || "",
           image: `https://i.ytimg.com/vi/${id}/maxresdefault.jpg`,
         });
         const channelId = channelIdIn(video ?? lockup);
@@ -531,27 +527,4 @@ export async function fetchYouTube(limit, { feed = "subscriptions", notIntereste
     page = youTubeVideos(items, limit, page.posts);
   }
   return page.posts;
-}
-
-// Most pages of Watch Later to load past the first; each holds up to 100 videos.
-const WATCH_LATER_MORE_PAGES = 9;
-
-// The videos in the account's Watch Later playlist, in the playlist's order, and whether
-// that's the whole playlist. It isn't when a page failed or the limit cut it short, so a
-// video missing from the list may still be in the playlist.
-export async function fetchYouTubeWatchLater(limit = 1000) {
-  const html = await fetchYouTubePage("/playlist?list=WL");
-  let page = parseYouTubePage(html, limit);
-  let complete = true;
-  for (let more = 0; page.continuation; more++) {
-    if (more >= WATCH_LATER_MORE_PAGES) { complete = false; break; }
-    let items;
-    try { items = await fetchYouTubeContinuation(html, page.continuation); } catch { complete = false; break; }
-    page = youTubeVideos(items, limit, page.posts);
-  }
-  if (page.posts.length >= limit) complete = false;
-  // An empty list is only taken at its word when the page is plainly a playlist, not a
-  // layout this doesn't recognize.
-  if (!page.posts.length && !html.includes('"playlistVideoListRenderer"')) complete = false;
-  return { posts: page.posts, complete };
 }

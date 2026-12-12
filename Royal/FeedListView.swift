@@ -248,8 +248,6 @@ struct FeedListView<Trailing: View>: View {
                     }
                 }
                 .task(id: keys) { await store.load(keys) }
-                // Videos unsaved from Watch Later that didn't come out of the playlist yet.
-                .task(id: savedOnly) { if savedOnly { await store.retryWatchLaterRemovals() } }
                 .fullScreenCover(item: $browserURL) { item in
                     AppBrowser(url: item.url)
                         // Clear so the feed shows behind while swiping the browser away.
@@ -292,13 +290,7 @@ struct FeedListView<Trailing: View>: View {
             // Keep the rows in place while each source loads and the new-post split is recalculated.
             allRowsBeforeRefresh = allRows(store.shownSplit(keys))
         }
-        if savedOnly {
-            async let watchLater: Void = store.retryWatchLaterRemovals(force: true)
-            await store.load(keys, force: true)
-            await watchLater
-        } else {
-            await store.load(keys, force: true)
-        }
+        await store.load(keys, force: true)
         guard refresh?.id == run.id else { return }
         var completed = run
         completed.finished = true
@@ -346,7 +338,7 @@ struct FeedListView<Trailing: View>: View {
     private func postRow(_ post: FeedPost) -> some View {
         let isSaved = store.isSaved(post)
         return PostRow(post: post, showsSource: showsSource, showsDate: !savedOnly, layout: layout(for: post), saved: isSaved,
-                       fromWatchLater: isSaved && store.isFromWatchLater(post), playing: store.playingVideo?.id == post.id,
+                       playing: store.playingVideo?.id == post.id,
                        onMediaTap: { redditMedia = MediaSelection(media: $0, title: post.title) })
             .contentShape(RoundedRectangle(cornerRadius: PostRow.cornerRadius))
             .contentShape(.contextMenuPreview, RoundedRectangle(cornerRadius: PostRow.cornerRadius))
@@ -1215,8 +1207,6 @@ struct PostRow: View {
     var showsDate = true
     var layout = FeedLayout.list
     var saved = false
-    // Saved by importing it from the YouTube account's Watch Later playlist; badged on the thumbnail.
-    var fromWatchLater = false
     // The video in the docked player; outlined so it's easy to find in the list.
     var playing = false
     var onMediaTap: ((RedditMedia) -> Void)?
@@ -1286,9 +1276,6 @@ struct PostRow: View {
                     }
                     .frame(width: 96, height: 54)
                     .clipShape(RoundedRectangle(cornerRadius: 6))
-                    .overlay(alignment: .bottomLeading) {
-                        if fromWatchLater { watchLaterBadge(.caption2) }
-                    }
                     .overlay(alignment: .bottomTrailing) {
                         if saved {
                             Image(systemName: "heart.fill")
@@ -1328,9 +1315,6 @@ struct PostRow: View {
                         }
                     }
                     .clipped()
-                    .overlay(alignment: .bottomLeading) {
-                        if fromWatchLater { watchLaterBadge(.caption) }
-                    }
             } else if thumbnail != nil || redditMedia?.isVideo == true {
                 mediaTarget {
                     // Reddit and RSS images keep their own shape, capped so tall ones don't fill the
@@ -1411,17 +1395,6 @@ struct PostRow: View {
             .padding(.trailing, heartOnThumbnail ? 0 : 18)
             .font(.caption)
         }
-    }
-
-    // A clock, as YouTube marks Watch Later, on the corner of the video's thumbnail.
-    private func watchLaterBadge(_ font: Font) -> some View {
-        Image(systemName: "clock.fill")
-            .font(font)
-            .foregroundStyle(.secondary)
-            .padding(4)
-            .background(.regularMaterial, in: Circle())
-            .padding(4)
-            .accessibilityLabel("From Watch Later")
     }
 
     private var icon: String {

@@ -34,9 +34,6 @@ export function normalizePost(post) {
     ...(post.mediaVideo == null ? {} : { mediaVideo: httpURL(post.mediaVideo) }),
     // The video's channel, kept so a save round-tripped through here loses nothing iOS uses.
     ...(typeof post.channelId === "string" ? { channelId: post.channelId } : {}),
-    // Imported from YouTube's Watch Later by iOS. Kept through an unsave here, so iOS
-    // takes the video out of the playlist and doesn't import it again.
-    ...(post.watchLater === true ? { watchLater: true } : {}),
   };
 }
 
