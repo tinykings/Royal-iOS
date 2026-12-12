@@ -13,8 +13,6 @@ struct FeedListView<Trailing: View>: View {
     @State private var refresh: RefreshRun?
     @State private var allFeedIsAtTop = true
     @State private var allRowsBeforeRefresh: [AllFeedRow]?
-    // How far past the top the feed is pulled down, to refresh.
-    @State private var pullDown: CGFloat = 0
     @AppStorage(Preference.redditLayout) private var redditLayout = FeedLayout.cards
     @AppStorage(Preference.youtubeLayout) private var youtubeLayout = FeedLayout.cards
     @AppStorage(Preference.rssLayout) private var rssLayout = FeedLayout.cards
@@ -161,20 +159,9 @@ struct FeedListView<Trailing: View>: View {
                 // Pulling down past the top refreshes, with the king coming down into the gap in
                 // place of the system spinner, like the horse from the bottom. Only a drag counts,
                 // so the bounce after a fling leaves it alone.
-                .pullPast(.top, enabled: refresh?.finished != false, distance: $pullDown,
-                          threshold: Self.pullThreshold, whileDragging: true) {
+                .modifier(FeedRefreshPull(enabled: refresh?.finished != false) {
                     Task { await refreshFeeds(isAll: isAll) }
-                }
-                .overlay(alignment: .top) {
-                    if pullDown > 0 {
-                        // Clipped to the area under the header, so the king slides out
-                        // from beneath it rather than being drawn over it.
-                        PullIndicator.refresh(distance: pullDown, threshold: Self.pullThreshold)
-                            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-                            .clipped()
-                            .allowsHitTesting(false)
-                    }
-                }
+                })
                 // Tapping the tab again scrolls to the top.
                 .onChange(of: store.reselected?.count) {
                     guard store.reselected?.tab == tab else { return }
@@ -282,7 +269,6 @@ struct FeedListView<Trailing: View>: View {
     }
 
     private static var topID: String { "top" }
-    private static var pullThreshold: CGFloat { 90 }
     // Pulling past the top needs iOS 18's scroll geometry; earlier versions keep the
     // system's pull to refresh.
     private static var canPull: Bool {
@@ -599,6 +585,32 @@ extension View {
             refreshable(action: action)
         } else {
             self
+        }
+    }
+}
+
+// Keep per-frame drag updates out of FeedListView, which merges and splits the All feed.
+private struct FeedRefreshPull: ViewModifier {
+    let enabled: Bool
+    let action: () -> Void
+    private let threshold: CGFloat = 90
+    @State private var distance: CGFloat = 0
+
+    func body(content: Content) -> some View {
+        if #available(iOS 18, *) {
+            content
+                .pullPast(.top, enabled: enabled, distance: $distance,
+                          threshold: threshold, whileDragging: true, action: action)
+                .overlay(alignment: .top) {
+                    // Keep the king laid out between pulls so its height is known on the first frame.
+                    PullIndicator.refresh(distance: distance, threshold: threshold)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+                        .clipped()
+                        .allowsHitTesting(false)
+                        .accessibilityHidden(distance == 0)
+                }
+        } else {
+            content
         }
     }
 }
