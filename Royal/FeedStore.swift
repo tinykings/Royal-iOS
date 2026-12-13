@@ -166,7 +166,17 @@ final class FeedStore: ObservableObject {
     // already loading waits for that fetch instead of returning before it lands.
     private var fetches: [FeedKey: Task<Void, Never>] = [:]
 
+    private var hasSnapshot = false
+    private var previousOrder: [String] = [] {
+        didSet { seenVersion &+= 1 }
+    }
+
     func load(_ keys: [FeedKey], force: Bool = false) async {
+        // Only bootstrap an uncached Home. Missing sources in an older cache
+        // and newly enabled recommendations wait for the next pull.
+        guard force || !hasSnapshot else { return }
+        let before = shownSplit(keys)
+        let order = (before.new + before.seen).map(\.id)
         // Marks the feeds loading before the first suspension, so a caller that just
         // changed what's shown never draws a frame with the old state.
         var started: [FeedKey] = []
@@ -188,19 +198,14 @@ final class FeedStore: ObservableObject {
             started.append(key)
             waiting.append(task)
         }
-        // Loading newly enabled recommendations alongside cached posts leaves the
-        // previous-refresh divider where it was.
-        let refreshingHome = !started.isEmpty && (force || started.contains { !$0.isRecommendation })
-        // Catch up on what other devices have shown while the feeds load, so it isn't new here.
-        if refreshingHome { savedSync.scheduleSync(after: 0) }
+        if !started.isEmpty { savedSync.scheduleSync(after: 0) }
         for task in waiting { await task.value }
-        if refreshingHome {
-            await savedSync.waitUntilIdle(timeout: 4)
-            recordRefresh()
-        } else if !started.isEmpty {
-            rememberSeen(shownPosts(combinedKeys).filter { $0.recommended == true })
-        }
-        if !started.isEmpty { saveCache() }
+        guard !started.isEmpty else { return }
+        await savedSync.waitUntilIdle(timeout: 4)
+        previousOrder = order
+        hasSnapshot = true
+        recordRefresh()
+        saveCache()
     }
 
     private func fetch(_ key: FeedKey) async {
@@ -236,7 +241,8 @@ final class FeedStore: ObservableObject {
 
     // Opening the app shows the cached source feeds where possible. Pull to refresh
     // to update those posts and advance the previous-refresh divider.
-    private struct Cache: Codable {
+    struct Cache: Codable {
+        let previousOrder: [String]
         struct Feed: Codable {
             let key: FeedKey
             let posts: [FeedPost]
@@ -248,9 +254,13 @@ final class FeedStore: ObservableObject {
         let previousSources: Set<FeedSource>
         let previousVideos: Set<String>
 
-        init(feeds: [Feed], previousRefresh: Date?, previouslySeen: Set<String>,
+        init(feeds: [FeedKey: FeedState], previousOrder: [String], previousRefresh: Date?, previouslySeen: Set<String>,
              previousSources: Set<FeedSource>, previousVideos: Set<String>) {
-            self.feeds = feeds
+            self.previousOrder = previousOrder
+            self.feeds = feeds.compactMap { key, state in
+                guard state.loadedAt != nil || !state.posts.isEmpty else { return nil }
+                return Feed(key: key, posts: state.posts, loadedAt: state.loadedAt)
+            }
             self.previousRefresh = previousRefresh
             self.previouslySeen = previouslySeen
             self.previousSources = previousSources
@@ -261,6 +271,7 @@ final class FeedStore: ObservableObject {
         // rather than losing the rest of the cache.
         init(from decoder: Decoder) throws {
             let container = try decoder.container(keyedBy: CodingKeys.self)
+            previousOrder = try container.decodeIfPresent([String].self, forKey: .previousOrder) ?? []
             feeds = try container.decode([Lossy<Feed>].self, forKey: .feeds).compactMap(\.value)
             previousRefresh = try container.decodeIfPresent(Date.self, forKey: .previousRefresh)
             previouslySeen = try container.decode(Set<String>.self, forKey: .previouslySeen)
@@ -279,12 +290,7 @@ final class FeedStore: ObservableObject {
 
     private func saveCache() {
         let cache = Cache(
-            // Recommendations are refreshed each session.
-            feeds: feeds.compactMap { key, state in
-                guard !key.isRecommendation else { return nil }
-                return state.posts.isEmpty ? nil
-                    : Cache.Feed(key: key, posts: state.posts, loadedAt: state.loadedAt)
-            },
+            feeds: feeds, previousOrder: previousOrder,
             previousRefresh: previousRefresh, previouslySeen: previouslySeen,
             previousSources: previousSources, previousVideos: previousVideos)
         guard let data = try? JSONEncoder().encode(cache) else { return }
@@ -295,7 +301,9 @@ final class FeedStore: ObservableObject {
     private func restoreCache() {
         guard let data = try? Data(contentsOf: Self.cacheURL),
               let cache = try? JSONDecoder().decode(Cache.self, from: data) else { return }
-        for feed in cache.feeds where !feed.key.isRecommendation {
+        hasSnapshot = !cache.feeds.isEmpty
+        previousOrder = cache.previousOrder
+        for feed in cache.feeds {
             feeds[feed.key] = FeedState(posts: feed.posts, loaded: true, loadedAt: feed.loadedAt)
         }
         // Before Home had the mix, its Reddit posts were Reddit's Top. A cache
@@ -678,10 +686,20 @@ final class FeedStore: ObservableObject {
     func shownSplit(_ keys: [FeedKey]) -> (new: [FeedPost], seen: [FeedPost]) {
         let posts = shownPosts(keys)
         if let memo = shown[keys], memo.seenVersion == seenVersion, let split = memo.split { return split }
-        let split = splitByRefresh(posts)
+        let groups = splitByRefresh(posts)
+        let split = (new: groups.new, seen: Self.orderedSeen(groups.seen, previousOrder: previousOrder))
         shown[keys]?.seenVersion = seenVersion
         shown[keys]?.split = split
         return split
+    }
+
+    // Keep the refreshed metadata for surviving rows. Older items newly
+    // returned by a source follow them in the current mix order.
+    nonisolated static func orderedSeen(_ posts: [FeedPost], previousOrder: [String]) -> [FeedPost] {
+        guard !previousOrder.isEmpty else { return posts }
+        var remaining = Dictionary(uniqueKeysWithValues: posts.map { ($0.id, $0) })
+        let returning = previousOrder.compactMap { remaining.removeValue(forKey: $0) }
+        return returning + posts.filter { remaining[$0.id] != nil }
     }
 
     // Alternate feeds in key order, giving regular items precedence over matching recommendations.

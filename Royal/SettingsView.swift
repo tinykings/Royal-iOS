@@ -27,7 +27,7 @@ struct SettingsView: View {
                 } header: {
                     Text("Feed")
                 } footer: {
-                    Text("Royal switches to List during video playback. Recommendations come from Reddit and YouTube.")
+                    Text("Royal switches to List during video playback. Pull down to load recommendations from Reddit and YouTube.")
                 }
                 SyncSection(sync: store.savedSync)
                 #if DEBUG

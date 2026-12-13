@@ -18,6 +18,39 @@ final class FeedMixTests: XCTestCase {
         XCTAssertEqual(mixed.filter { $0.recommended == true }.map(\.id), ["r3", "yt4"])
     }
 
+    func testRefreshKeepsReturningRowsInDisplayOrderWithUpdatedContent() {
+        let refreshed = [post("older"), post("b"), post("a", path: "updated"), post("backfill")]
+        let seen = FeedStore.orderedSeen(refreshed, previousOrder: ["a", "gone", "b"])
+        XCTAssertEqual(seen.map(\.id), ["a", "b", "older", "backfill"])
+        XCTAssertEqual(seen.first?.url, "https://example.com/updated")
+        XCTAssertEqual(FeedStore.orderedSeen(refreshed, previousOrder: []).map(\.id), refreshed.map(\.id))
+    }
+
+    func testCacheKeepsRecommendationsEmptyResultsAndOrderAcrossLaunches() throws {
+        let video = post("video", source: .youtube, recommended: true)
+        let date = Date(timeIntervalSince1970: 100)
+        let cache = FeedStore.Cache(feeds: [
+            .youtubeHome: FeedState(posts: [video], loaded: true, loadedAt: date),
+            .rss: FeedState(loaded: true, loadedAt: date),
+            .redditHome: FeedState()
+        ], previousOrder: ["video"], previousRefresh: date, previouslySeen: ["video"],
+           previousSources: [.youtube], previousVideos: [])
+        let data = try JSONEncoder().encode(cache)
+        let restored = try JSONDecoder().decode(FeedStore.Cache.self, from: data)
+        XCTAssertEqual(Set(restored.feeds.map(\.key)), [.youtubeHome, .rss])
+        XCTAssertEqual(restored.feeds.first { $0.key == .youtubeHome }?.posts.first?.recommended, true)
+        XCTAssertEqual(restored.previousOrder, ["video"])
+        XCTAssertEqual(restored.previousRefresh, date)
+        XCTAssertEqual(restored.previouslySeen, ["video"])
+    }
+
+    func testOlderCacheWithoutOrderStillLoads() throws {
+        let json = #"{"feeds":[],"previouslySeen":["a"],"previousSources":[]}"#
+        let cache = try JSONDecoder().decode(FeedStore.Cache.self, from: Data(json.utf8))
+        XCTAssertEqual(cache.previousOrder, [])
+        XCTAssertEqual(cache.previouslySeen, ["a"])
+    }
+
     private func post(_ id: String, source: FeedSource = .reddit, path: String? = nil,
                       recommended: Bool? = nil) -> FeedPost {
         let url = "https://example.com/\(path ?? id)"
