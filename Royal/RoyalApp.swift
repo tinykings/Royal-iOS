@@ -18,6 +18,12 @@ struct RoyalApp: App {
                 defaults.set(layout.rawValue, forKey: Preference.feedLayout)
             }
         }
+        // Keep recommendations enabled if either source previously included them.
+        if defaults.object(forKey: Preference.includeRecommendations) == nil {
+            let included = defaults.bool(forKey: "includeRedditRecommendations")
+                || defaults.bool(forKey: "includeYouTubeRecommendations")
+            defaults.set(included, forKey: Preference.includeRecommendations)
+        }
     }
 
     var body: some Scene {

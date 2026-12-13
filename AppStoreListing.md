@@ -22,8 +22,8 @@ Royal brings articles, community discussions and videos into a single feed. Pull
 Make the feed yours
 • Add a publication by entering its website or feed address.
 • Import your feed list from another reader using OPML.
-• Choose which sources appear together in Home.
-• Switch between cards and compact lists, and adjust text size.
+• Include recommendations from Reddit and YouTube in Home.
+• Switch between cards and compact lists.
 
 Pick up where you left off
 • Swipe left to save a post for later.
@@ -36,12 +36,12 @@ Royal is a free, open-source reader. Public feeds work without an account. Perso
 
 1. In App Store Connect, update App Information and the version fields above for each localization. Check the name is available. Remove third-party branding from any custom product pages, previews and captions too.
 2. Upload a new build with a unique build number higher than 32 and any later uploads. Check Home and Saved, text wrapping and Settings on iPhone and in iPhone compatibility mode on iPad. The reviewer used an 11-inch iPad Air.
-3. Capture the actual app on the required device sizes with original or licensed material. For a simple setup, enable only the article feed, remove the default publications on a test device and add feeds you control. Refresh once, publish another item and refresh again. Save a few items. Avoid third-party logos, publisher art, account names, video frames and real personal information.
+3. Capture the actual app on the required device sizes with original or licensed material. For a simple setup, use RSS feeds you control on a test device. Refresh once, publish another item and refresh again. Save a few items. Avoid third-party logos, publisher art, account names, video frames and real personal information.
 4. Replace existing screenshots and previews. Suggested sequence and optional captions follow.
    - Home feed with the previous refresh divider — “See what’s new”
    - Compact article list — “Scan more stories”
    - Saved — “Keep favorites close”
-   - Source settings — “Pick your sources”
+   - Feed settings — “Make the feed yours”
 5. Keep service details in private App Review Information. Fill in the placeholders in AppReviewNotes.md directly in App Store Connect. Keep credentials out of git. Confirm the support and privacy URLs work, and review age rating answers separately.
 6. If retaining third-party marketing materials, attach evidence of permission covering that use. A disclaimer alone does not grant rights. Review the services’ terms separately for the app integrations.
 

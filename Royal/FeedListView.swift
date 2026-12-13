@@ -12,8 +12,6 @@ struct FeedListView: View {
     @State private var refresh: RefreshRun?
     @State private var rowsBeforeRefresh: [HomeFeedRow]?
     @AppStorage(Preference.feedLayout) private var feedLayout = FeedLayout.cards
-    @AppStorage(Preference.redditOpen) private var redditOpen = OpenTarget.link
-    @AppStorage(Preference.youtubePlayback) private var youtubePlayback = VideoPlayback.inApp
     let keys: [FeedKey]
 
     var body: some View {
@@ -21,14 +19,9 @@ struct FeedListView: View {
         let posts = savedOnly ? store.savedPosts.filter { $0.nsfw != true } : store.shownPosts(keys)
         // Feeds needing an account start with a card for logging in, in place of their errors.
         let loggedOut = savedOnly ? [] : [FeedSource.reddit, .youtube].filter { source in
-            keys.contains { $0.source == source } && store.loggedIn[source] == false
+            store.loggedIn[source] == false
         }
-        let showingHome = !savedOnly && !keys.isEmpty
-        // Every source turned off in Settings leaves Home with nothing to show.
-        let noSources = !savedOnly && keys.isEmpty
-        // Until sources are chosen, Home offers to turn on the ones that start off.
-        let offered = !savedOnly && !store.sourcesChosen
-            ? FeedSource.allCases.filter { !store.isEnabled($0) } : []
+        let showingHome = !savedOnly
         // New posts first, then a line at the previous refresh and everything from before it.
         let split = showingHome ? store.shownSplit(keys) : nil
         NavigationStack {
@@ -47,10 +40,8 @@ struct FeedListView: View {
                             FeedRefreshStatus(items: items, finished: refresh.finished)
                         }
                     }
-                    if noSources {
-                        NoSourcesCard { showingSettings = true }
-                    } else if !loggedOut.isEmpty || !offered.isEmpty {
-                        LoginCard(sources: loggedOut, offered: offered, keys: keys)
+                    if !loggedOut.isEmpty {
+                        LoginCard(sources: loggedOut)
                     }
                     ForEach(savedOnly ? [] : keys, id: \.self) { key in
                         // Hide stale errors while the source retries.
@@ -88,7 +79,7 @@ struct FeedListView: View {
                             .frame(maxWidth: .infinity)
                             .listRowSeparator(.hidden)
                             .listRowBackground(Color.clear)
-                    } else if posts.isEmpty && loggedOut.isEmpty && !noSources
+                    } else if posts.isEmpty && loggedOut.isEmpty
                                 && keys.allSatisfy({ store.state($0).loaded && !store.state($0).loading
                                     && store.state($0).error == nil && store.state($0).notice == nil }) {
                         Text("No posts to show.")
@@ -165,7 +156,7 @@ struct FeedListView: View {
                 .systemRefreshable(savedOnly || !Self.canPull) {
                     if savedOnly {
                         await refreshSaved()
-                    } else if showingHome {
+                    } else {
                         await refreshHome()
                     }
                 }
@@ -323,68 +314,33 @@ struct FeedListView: View {
         }
     }
 
-    // The open options a tap doesn't use: the other of link/comments, or for a video,
-    // its YouTube page in a Safari view without leaving the app. RSS items open their
-    // link; those with a comments page of their own (Hacker News) offer it here.
+    // Press and hold or swipe for comments, or to open a video in Safari.
     @ViewBuilder
     private func alternateActions(for post: FeedPost) -> some View {
-        if post.source == .rss {
-            if post.commentsUrl != post.url {
-                Button { openInBrowser(post.commentsUrl) } label: { Label("Open comments", systemImage: "bubble.left.and.bubble.right") }
-                    .tint(.blue)
-            }
-        } else if post.source == .youtube {
+        if post.source == .youtube {
             Button {
                 if let url = URL(string: post.url) { SafariView.present(url) }
             } label: {
                 Label("Open in Safari", systemImage: "safari")
             }
             .tint(.blue)
-        } else if openTarget(for: post) == .comments {
-            Button { openInBrowser(post.url) } label: { Label("Open link", systemImage: "link") }
-                .tint(.blue)
-        } else {
-            Button { openInBrowser(post.commentsUrl) } label: { Label("Open comments", systemImage: "bubble.left.and.bubble.right") }
-                .tint(.blue)
+        } else if post.source == .reddit || post.commentsUrl != post.url {
+            Button { openInBrowser(post.commentsUrl) } label: {
+                Label("Open comments", systemImage: "bubble.left.and.bubble.right")
+            }
+            .tint(.blue)
         }
     }
 
-    private func openTarget(for post: FeedPost) -> OpenTarget {
-        redditOpen
-    }
-
-    // Videos play where Settings says; Reddit opens its link or comments, per Settings,
-    // and RSS its link.
     private func open(_ post: FeedPost) {
         if post.source == .youtube {
-            play(post, with: youtubePlayback)
-        } else if post.source == .rss {
-            openInBrowser(post.url)
+            if post.videoId != nil, URL(string: post.url) != nil {
+                store.playingVideo = post
+            } else if let url = URL(string: post.url) {
+                openURL(url)
+            }
         } else {
-            openInBrowser(openTarget(for: post) == .comments ? post.commentsUrl : post.url)
-        }
-    }
-
-    private func play(_ post: FeedPost, with playback: VideoPlayback) {
-        guard let videoId = post.videoId, let watchURL = URL(string: post.url) else {
-            if let url = URL(string: post.url) { openURL(url) }
-            return
-        }
-        switch playback {
-        case .inApp:
-            store.playingVideo = post
-        case .browser:
-            // x-safari-https opens Safari directly instead of handing the link to the YouTube app.
-            let safariURL = URL(string: "x-safari-" + watchURL.absoluteString) ?? watchURL
-            openURL(safariURL) { accepted in
-                if !accepted { openURL(watchURL) }
-            }
-        case .youtubeApp:
-            let appURL = URL(string: "youtube://www.youtube.com/watch?v=\(videoId)")!
-            // Without the YouTube app installed, fall back to the web link.
-            openURL(appURL) { accepted in
-                if !accepted { openURL(watchURL) }
-            }
+            openInBrowser(post.url)
         }
     }
 
@@ -739,20 +695,12 @@ struct LoginCard: View {
     @EnvironmentObject private var store: FeedStore
     @State private var loggingIn: FeedSource?
     let sources: [FeedSource]
-    // Sources that are off, offered to turn on; only on Home before sources are chosen.
-    var offered: [FeedSource] = []
-    // The feeds the card is for.
-    let keys: [FeedKey]
-    private var title: String {
-        if !offered.isEmpty { return "Set up your feeds" }
-        return keys.count > 1 ? "Log in to see your feeds" : "Log in to \(sources[0].title)"
-    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
-            Text(title)
+            Text("Log in to see your feeds")
                 .font(.title3.bold())
-            Text(message)
+            Text("Once logged in, tap Done.")
                 .font(.subheadline)
                 .foregroundStyle(.secondary)
             ForEach(sources) { source in
@@ -766,22 +714,6 @@ struct LoginCard: View {
                         Image(systemName: "chevron.right")
                             .font(.footnote.weight(.semibold))
                             .foregroundStyle(.tertiary)
-                    }
-                    .padding(12)
-                    .background(Color(.tertiarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 10))
-                }
-                .buttonStyle(.plain)
-            }
-            // Turning one on adds it to the feed, and counts as choosing sources, so
-            // these offers go away; Settings has the rest.
-            ForEach(offered) { source in
-                Button {
-                    withAnimation { store.setEnabled(source, true) }
-                } label: {
-                    HStack {
-                        Image(systemName: "plus.circle")
-                        Text("Turn on \(source.title)")
-                        Spacer()
                     }
                     .padding(12)
                     .background(Color(.tertiarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 10))
@@ -806,12 +738,6 @@ struct LoginCard: View {
                     }
             }
         }
-    }
-
-    // Kept short; the title says what to log in to, and closing the page is what
-    // checks the login.
-    private var message: String {
-        sources.isEmpty ? "Turn on the sources you'd like in your feed." : "Once logged in, tap Done."
     }
 
     private func checkLogin() {
@@ -1044,7 +970,6 @@ struct PostRow: View {
     // The video in the docked player; outlined so it's easy to find in the list.
     var playing = false
     var onMediaTap: ((RedditMedia) -> Void)?
-    @AppStorage(Preference.feedTextSize) private var textSize = FeedTextSize.standard
 
     static let cornerRadius: CGFloat = 14
     private static let inset: CGFloat = 12
@@ -1068,7 +993,6 @@ struct PostRow: View {
                     .padding(Self.inset)
             }
         }
-        .feedTextSize(textSize)
         .background(Color(.secondarySystemGroupedBackground))
         .clipShape(RoundedRectangle(cornerRadius: Self.cornerRadius))
         .overlay {
@@ -1366,38 +1290,3 @@ struct CachedImage<Content: View>: View {
             }
     }
 }
-
-// Home with every source turned off: a way to Settings to turn some on.
-struct NoSourcesCard: View {
-    let openSettings: () -> Void
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            Text("No sources turned on")
-                .font(.title3.bold())
-            Text("Turn on Reddit, RSS or YouTube in Settings to fill your feed.")
-                .font(.subheadline)
-                .foregroundStyle(.secondary)
-            Button(action: openSettings) {
-                HStack {
-                    Image(systemName: "gearshape")
-                    Text("Open Settings")
-                    Spacer()
-                    Image(systemName: "chevron.right")
-                        .font(.footnote.weight(.semibold))
-                        .foregroundStyle(.tertiary)
-                }
-                .padding(12)
-                .background(Color(.tertiarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 10))
-            }
-            .buttonStyle(.plain)
-        }
-        .padding(16)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: PostRow.cornerRadius))
-        .listRowInsets(EdgeInsets(top: 10, leading: 16, bottom: 10, trailing: 16))
-        .listRowSeparator(.hidden)
-        .listRowBackground(Color.clear)
-    }
-}
-

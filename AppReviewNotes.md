@@ -11,22 +11,22 @@ SCREEN RECORDING
 Recorded on [iPhone model], iOS [version], starting from launch.
 
 1. PURPOSE AND AUDIENCE
-Royal is an independent reader unaffiliated with Reddit or YouTube. The newspaper, conversation bubbles and film icons identify articles, discussions and videos. Royal combines Reddit, RSS and YouTube subscriptions in one feed. Users can also include YouTube recommendations in Home, save posts to their private iCloud database and play videos in the app.
+Royal is an independent reader unaffiliated with Reddit or YouTube. The newspaper, conversation bubbles and film icons identify articles, discussions and videos. Royal combines Reddit, RSS and YouTube subscriptions in one feed. Users can also include Reddit and YouTube recommendations in Home, save posts to their private iCloud database and play videos in the app.
 
 2. HOW TO USE / DEMO ACCOUNTS
-- RSS works with no login: turn on RSS in Settings, then tap Feeds below the RSS switch to add, remove, import or export feeds. RSS posts appear in Home.
-- Reddit: Settings > Reddit > Account. Log in on Reddit's own login page with:
+- RSS works with no login: tap RSS Feeds in Settings to add, remove, import or export feeds. RSS posts appear in Home.
+- Reddit: Settings > Reddit Login. Log in on Reddit's own login page with:
   Username: [demo username]
   Password: [demo password]
   (Use username/password. "Continue with Google" is blocked by Google inside embedded web views.) This account follows several subreddits, so Reddit posts appear in Home.
-- YouTube: Settings > YouTube > Account. Log in on Google's own sign-in page with:
+- YouTube: Settings > YouTube Login. Log in on Google's own sign-in page with:
   Email: [demo Google account]
   Password: [demo password]
   [If Google asks for verification, use: ... / contact: phone or email]
   This account subscribes to several channels, so videos appear in Home.
 - Swipe left or long-press to save. Open Saved at the top of the app. Pull down in Home to refresh and see each source’s progress.
 
-ACCOUNTS: Royal has no accounts or backend. Sign in through Reddit and Google webpages. Settings > Log Out clears the service’s session. Account creation and deletion are handled by each service.
+ACCOUNTS: Royal has no accounts or backend. Sign in through Reddit and Google webpages. The service’s Log Out button in Settings clears its session. Account creation and deletion are handled by each service.
 
 USER-GENERATED CONTENT: Royal displays third-party posts. Users can report or block content on the original sites. Royal excludes posts marked NSFW.
 

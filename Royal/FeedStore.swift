@@ -57,46 +57,13 @@ final class FeedStore: ObservableObject {
     // The saved posts by id, so each row can look itself up without searching the list.
     private var savedByID: [String: FeedPost] = [:]
     let savedSync: SavedSync
-    // Sources turned off in Settings are left out of Home.
-    // A new install starts with RSS off, offered on Home beside the logins;
-    // an install from before sources could be turned off keeps them all on.
-    @Published private(set) var disabledSources: Set<FeedSource> = {
-        let defaults = UserDefaults.standard
-        guard let stored = defaults.string(forKey: Preference.disabledSources) else {
-            return defaults.object(forKey: FeedStore.seenKey) == nil ? [.rss] : []
-        }
-        return Set(stored.split(separator: ",").compactMap { FeedSource(stored: String($0)) })
-    }()
-    // Whether sources have been turned on or off yet. Until then Home offers
-    // to turn on the sources that start off.
-    @Published private(set) var sourcesChosen = UserDefaults.standard.string(forKey: Preference.disabledSources) != nil
-
-    @Published var includeRedditRecommendations = UserDefaults.standard.bool(forKey: Preference.includeRedditRecommendations) {
-        didSet { UserDefaults.standard.set(includeRedditRecommendations, forKey: Preference.includeRedditRecommendations) }
-    }
-
-    @Published var includeYouTubeRecommendations = UserDefaults.standard.bool(forKey: Preference.includeYouTubeRecommendations) {
-        didSet { UserDefaults.standard.set(includeYouTubeRecommendations, forKey: Preference.includeYouTubeRecommendations) }
+    @Published var includeRecommendations = UserDefaults.standard.bool(forKey: Preference.includeRecommendations) {
+        didSet { UserDefaults.standard.set(includeRecommendations, forKey: Preference.includeRecommendations) }
     }
 
     var combinedKeys: [FeedKey] {
-        var keys: [FeedKey] = [.redditMix, .rss, .youtube]
-        if includeRedditRecommendations { keys.append(.redditHome) }
-        if includeYouTubeRecommendations { keys.append(.youtubeHome) }
-        return keys.filter { isEnabled($0.source) }
-    }
-
-    func isEnabled(_ source: FeedSource) -> Bool {
-        !disabledSources.contains(source)
-    }
-
-    // Turns a source on or off. With every source off, Home points to Settings.
-    func setEnabled(_ source: FeedSource, _ enabled: Bool) {
-        if enabled { disabledSources.remove(source) } else { disabledSources.insert(source) }
-        sourcesChosen = true
-        let disabled = disabledSources
-        UserDefaults.standard.set(FeedSource.allCases.filter(disabled.contains).map(\.rawValue).joined(separator: ","),
-                                  forKey: Preference.disabledSources)
+        let sources: [FeedKey] = [.redditMix, .rss, .youtube]
+        return includeRecommendations ? sources + [.redditHome, .youtubeHome] : sources
     }
 
     init() {
@@ -435,7 +402,6 @@ final class FeedStore: ObservableObject {
 
     // Feeds only load on a pull to refresh, so a changed feed list waits for one.
     private func noteRSSChanged() {
-        guard isEnabled(.rss) else { return }
         var state = state(.rss)
         state.notice = "Pull down to update your feeds."
         feeds[.rss] = state
