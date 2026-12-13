@@ -17,10 +17,11 @@ struct FeedListView: View {
     var body: some View {
         // NSFW posts are left out, saved ones and ones cached from before included.
         let posts = savedOnly ? store.savedPosts.filter { $0.nsfw != true } : store.shownPosts(keys)
-        // Feeds needing an account start with a card for logging in, in place of their errors.
+        // Skip feed errors and loading indicators for signed-out accounts.
         let loggedOut = savedOnly ? [] : [FeedSource.reddit, .youtube].filter { source in
             store.loggedIn[source] == false
         }
+        let availableKeys = keys.filter { !loggedOut.contains($0.source) }
         let showingHome = !savedOnly
         // New posts first, then a line at the previous refresh and everything from before it.
         let split = showingHome ? store.shownSplit(keys) : nil
@@ -40,13 +41,10 @@ struct FeedListView: View {
                             FeedRefreshStatus(items: items, finished: refresh.finished)
                         }
                     }
-                    if !loggedOut.isEmpty {
-                        LoginCard(sources: loggedOut)
-                    }
-                    ForEach(savedOnly ? [] : keys, id: \.self) { key in
+                    ForEach(savedOnly ? [] : availableKeys, id: \.self) { key in
                         // Hide stale errors while the source retries.
                         let state = store.state(key)
-                        if !state.loading, !loggedOut.contains(key.source) {
+                        if !state.loading {
                             if let notice = state.notice, state.error == nil {
                                 Text("\(key.title): \(notice)")
                                     .font(.footnote)
@@ -74,13 +72,12 @@ struct FeedListView: View {
                             .padding(.vertical, 40)
                             .listRowSeparator(.hidden)
                             .listRowBackground(Color.clear)
-                    } else if refresh == nil && posts.isEmpty && keys.contains(where: { store.state($0).loading }) {
+                    } else if refresh == nil && posts.isEmpty && availableKeys.contains(where: { store.state($0).loading }) {
                         ProgressView()
                             .frame(maxWidth: .infinity)
                             .listRowSeparator(.hidden)
                             .listRowBackground(Color.clear)
-                    } else if posts.isEmpty && loggedOut.isEmpty
-                                && keys.allSatisfy({ store.state($0).loaded && !store.state($0).loading
+                    } else if posts.isEmpty && availableKeys.allSatisfy({ store.state($0).loaded && !store.state($0).loading
                                     && store.state($0).error == nil && store.state($0).notice == nil }) {
                         Text("No posts to show.")
                             .font(.footnote)
@@ -689,62 +686,6 @@ struct SavedOnWebLink: View {
     }
 }
 
-// Login buttons for logged-out feeds. Logging in doesn't load anything; the feed loads
-// at the next pull to refresh.
-struct LoginCard: View {
-    @EnvironmentObject private var store: FeedStore
-    @State private var loggingIn: FeedSource?
-    let sources: [FeedSource]
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            Text("Log in to see your feeds")
-                .font(.title3.bold())
-            Text("Once logged in, tap Done.")
-                .font(.subheadline)
-                .foregroundStyle(.secondary)
-            ForEach(sources) { source in
-                Button {
-                    loggingIn = source
-                } label: {
-                    HStack {
-                        Image(systemName: "person.crop.circle")
-                        Text("Log in to \(source.title)")
-                        Spacer()
-                        Image(systemName: "chevron.right")
-                            .font(.footnote.weight(.semibold))
-                            .foregroundStyle(.tertiary)
-                    }
-                    .padding(12)
-                    .background(Color(.tertiarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 10))
-                }
-                .buttonStyle(.plain)
-            }
-        }
-        .padding(16)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: PostRow.cornerRadius))
-        .listRowInsets(EdgeInsets(top: 10, leading: 16, bottom: 10, trailing: 16))
-        .listRowSeparator(.hidden)
-        .listRowBackground(Color.clear)
-        // Check the login cookies once the page is closed.
-        .sheet(item: $loggingIn, onDismiss: checkLogin) { source in
-            NavigationStack {
-                LoginPage(title: source.title, url: source.loginURL!)
-                    .toolbar {
-                        ToolbarItem(placement: .confirmationAction) {
-                            Button("Done") { loggingIn = nil }
-                        }
-                    }
-            }
-        }
-    }
-
-    private func checkLogin() {
-        Task { await store.refreshLoginStatus() }
-    }
-}
-
 private struct RefreshRun {
     let id = UUID()
     let keys: [FeedKey]
@@ -836,7 +777,7 @@ private struct FeedRefreshStatus: View {
         case .done(0): "Nothing new"
         case .done(let new?): "\(new) new"
         case .failed: "Couldn't refresh"
-        case .signedOut: "Sign in to refresh"
+        case .signedOut: "Signed out"
         }
     }
 }
