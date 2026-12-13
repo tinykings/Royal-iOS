@@ -2,21 +2,16 @@ import SwiftUI
 
 // Choices made in Settings, stored with @AppStorage under these keys.
 enum Preference {
-    static let redditLayout = "redditLayout"
-    static let youtubeLayout = "youtubeLayout"
+    static let feedLayout = "feedLayout"
     static let redditOpen = "redditOpen"
-    static let rssLayout = "rssLayout"
     // The RSS feeds, as JSON; unset until the list is first changed.
     static let rssFeeds = "rssFeeds"
     static let youtubePlayback = "youtubePlayback"
-    static let listWhilePlaying = "listWhilePlaying"
     static let feedTextSize = "feedTextSize"
     static let includeRedditRecommendations = "includeRedditRecommendations"
     static let includeYouTubeRecommendations = "includeYouTubeRecommendations"
     // Sources turned off in Settings, comma separated.
     static let disabledSources = "disabledSources"
-    // Words whose posts are hidden, as a string array (BlockedWords).
-    static let blockedWords = "blockedWords"
 }
 
 // Text size for feed posts, a step on the Settings slider. Default follows the
@@ -65,7 +60,7 @@ private struct FeedTextSizeModifier: ViewModifier {
     }
 }
 
-// How Reddit, RSS and YouTube posts are shown.
+// How posts are shown throughout the app.
 enum FeedLayout: String, CaseIterable, Identifiable {
     case list, cards
 

@@ -99,25 +99,6 @@ final class FeedStore: ObservableObject {
                                   forKey: Preference.disabledSources)
     }
 
-    // Posts whose titles contain one of these are left out of the feeds.
-    @Published private(set) var blockedWords = BlockedWords.load() {
-        didSet {
-            blockedWords.save()
-            feedsVersion &+= 1
-        }
-    }
-
-    func addBlockedWord(_ word: String) {
-        guard let word = blockedWords.normalized(word) else { return }
-        blockedWords = BlockedWords(blockedWords.words + [word])
-    }
-
-    func removeBlockedWords(at offsets: IndexSet) {
-        var words = blockedWords.words
-        words.remove(atOffsets: offsets)
-        blockedWords = BlockedWords(words)
-    }
-
     init() {
         savedSync = SavedSync()
         indexSaved()
@@ -328,16 +309,14 @@ final class FeedStore: ObservableObject {
             let loadedAt: Date?
         }
         let feeds: [Feed]
-        let lastRefresh: Date?
         let previousRefresh: Date?
         let previouslySeen: Set<String>
         let previousSources: Set<FeedSource>
         let previousVideos: Set<String>
 
-        init(feeds: [Feed], lastRefresh: Date?, previousRefresh: Date?, previouslySeen: Set<String>,
+        init(feeds: [Feed], previousRefresh: Date?, previouslySeen: Set<String>,
              previousSources: Set<FeedSource>, previousVideos: Set<String>) {
             self.feeds = feeds
-            self.lastRefresh = lastRefresh
             self.previousRefresh = previousRefresh
             self.previouslySeen = previouslySeen
             self.previousSources = previousSources
@@ -349,7 +328,6 @@ final class FeedStore: ObservableObject {
         init(from decoder: Decoder) throws {
             let container = try decoder.container(keyedBy: CodingKeys.self)
             feeds = try container.decode([Lossy<Feed>].self, forKey: .feeds).compactMap(\.value)
-            lastRefresh = try container.decodeIfPresent(Date.self, forKey: .lastRefresh)
             previousRefresh = try container.decodeIfPresent(Date.self, forKey: .previousRefresh)
             previouslySeen = try container.decode(Set<String>.self, forKey: .previouslySeen)
             previousSources = try container.decode(Set<FeedSource>.self, forKey: .previousSources)
@@ -373,7 +351,7 @@ final class FeedStore: ObservableObject {
                 return state.posts.isEmpty ? nil
                     : Cache.Feed(key: key, posts: state.posts, loadedAt: state.loadedAt)
             },
-            lastRefresh: lastRefresh, previousRefresh: previousRefresh, previouslySeen: previouslySeen,
+            previousRefresh: previousRefresh, previouslySeen: previouslySeen,
             previousSources: previousSources, previousVideos: previousVideos)
         guard let data = try? JSONEncoder().encode(cache) else { return }
         try? FileManager.default.createDirectory(at: .applicationSupportDirectory, withIntermediateDirectories: true)
@@ -391,7 +369,6 @@ final class FeedStore: ObservableObject {
         if feeds[.redditMix] == nil, let top = feeds[.reddit(sort: "top", timeframe: "day")] {
             feeds[.redditMix] = top
         }
-        lastRefresh = cache.lastRefresh
         previousRefresh = cache.previousRefresh
         previouslySeen = cache.previouslySeen
         previousSources = cache.previousSources
@@ -590,8 +567,6 @@ final class FeedStore: ObservableObject {
     // How many of an RSS feed's items are new when it's first added.
     private static let rssFirstLookCount = 5
 
-    // When Home was last refreshed; shown atop the feed.
-    @Published private(set) var lastRefresh: Date?
     // When Home was refreshed before this one; the divider shows this time.
     @Published private(set) var previousRefresh: Date? {
         didSet { seenVersion &+= 1 }
@@ -632,9 +607,7 @@ final class FeedStore: ObservableObject {
         let videoSet = Set(videos)
         let updatedVideos = storedVideos.filter { !videoSet.contains($0) } + videos
         defaults.set(Array(updatedVideos.suffix(Self.videosLimit)), forKey: Self.videosKey)
-        let now = Date()
-        defaults.set(now, forKey: Self.refreshedKey)
-        lastRefresh = now
+        defaults.set(Date(), forKey: Self.refreshedKey)
         sendSeen()
     }
 
@@ -759,11 +732,10 @@ final class FeedStore: ObservableObject {
     }
     private var shown: [[FeedKey]: Shown] = [:]
 
-    // The feeds' posts as a list shows them: mixed, without NSFW posts (ones cached from
-    // before NSFW was left out included) or posts with blocked words in their titles.
+    // Mixes posts and excludes NSFW posts, including those in older caches.
     func shownPosts(_ keys: [FeedKey]) -> [FeedPost] {
         if let memo = shown[keys], memo.feedsVersion == feedsVersion { return memo.posts }
-        let list = posts(keys).filter { $0.nsfw != true && !blockedWords.blocks($0.title) }
+        let list = posts(keys).filter { $0.nsfw != true }
         shown[keys] = Shown(feedsVersion: feedsVersion, posts: list)
         return list
     }

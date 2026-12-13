@@ -6,12 +6,9 @@ struct SettingsView: View {
     @Environment(\.dismiss) private var dismiss
     @State private var diagnostics = ""
     @State private var confirmingLogOut: FeedSource?
-    @AppStorage(Preference.youtubeLayout) private var youtubeLayout = FeedLayout.cards
+    @AppStorage(Preference.feedLayout) private var feedLayout = FeedLayout.cards
     @AppStorage(Preference.youtubePlayback) private var youtubePlayback = VideoPlayback.inApp
-    @AppStorage(Preference.listWhilePlaying) private var listWhilePlaying = true
-    @AppStorage(Preference.redditLayout) private var redditLayout = FeedLayout.cards
     @AppStorage(Preference.redditOpen) private var redditOpen = OpenTarget.link
-    @AppStorage(Preference.rssLayout) private var rssLayout = FeedLayout.cards
     @AppStorage(Preference.feedTextSize) private var feedTextSize = FeedTextSize.standard
 
     var body: some View {
@@ -63,88 +60,28 @@ struct SettingsView: View {
                     Text("Sets the size of post text in every feed. Default follows the text size in the Settings app.")
                 }
                 Section {
-                    ForEach(FeedSource.allCases) { source in
+                    Picker("View", selection: $feedLayout) {
+                        ForEach(FeedLayout.allCases) { Text($0.title).tag($0) }
+                    }
+                } header: {
+                    Text("Sources")
+                } footer: {
+                    Text("The layout applies to Home and Saved. Royal switches to List during in-app video playback. Royal is an independent reader and is unaffiliated with the services listed here.")
+                }
+                ForEach(FeedSource.allCases) { source in
+                    Section {
                         Toggle(source.title, isOn: Binding {
                             store.isEnabled(source)
                         } set: {
                             store.setEnabled(source, $0)
                         })
-                    }
-                } header: {
-                    Text("Sources")
-                } footer: {
-                    Text("Turn sources on or off to change what appears in Home. Royal is an independent reader and is unaffiliated with the services listed here.")
-                }
-                Section {
-                    NavigationLink {
-                        BlockedWordsView()
-                    } label: {
-                        LabeledContent("Blocked Words", value: store.blockedWords.words.isEmpty ? "None" : "\(store.blockedWords.words.count)")
-                    }
-                } footer: {
-                    Text("Hides posts whose titles contain a blocked word.")
-                }
-                // Shown only while the source is on.
-                if store.isEnabled(.youtube) {
-                    Section {
-                        NavigationLink {
-                            LoginPage(title: "YouTube", url: FeedSource.youtube.loginURL!)
-                        } label: {
-                            LabeledContent("Account", value: status(.youtube))
+                        if store.isEnabled(source) {
+                            sourceSettings(source)
                         }
-                        logOutButton(.youtube)
-                        Toggle("Include recommendations in Home", isOn: $store.includeYouTubeRecommendations)
-                        Picker("View", selection: $youtubeLayout) {
-                            ForEach(FeedLayout.allCases) { Text($0.title).tag($0) }
-                        }
-                        Picker("Play videos in", selection: $youtubePlayback) {
-                            ForEach(VideoPlayback.allCases) { Text($0.title).tag($0) }
-                        }
-                        Toggle("Show list view when playing video", isOn: $listWhilePlaying)
-                            .disabled(youtubePlayback != .inApp)
-                    } header: {
-                        Text("YouTube")
                     } footer: {
-                        Text("Cards show a large thumbnail with the title below. With the in-app player, the feed can switch to List view while a video plays. YouTube feeds rely on undocumented page data and may break when YouTube changes its site.")
-                    }
-                }
-                // Shown only while the source is on.
-                if store.isEnabled(.reddit) {
-                    Section {
-                        NavigationLink {
-                            LoginPage(title: "Reddit", url: FeedSource.reddit.loginURL!)
-                        } label: {
-                            LabeledContent("Account", value: status(.reddit))
+                        if store.isEnabled(source) {
+                            sourceHelp(source)
                         }
-                        logOutButton(.reddit)
-                        Toggle("Include recommendations in Home", isOn: $store.includeRedditRecommendations)
-                        Picker("View", selection: $redditLayout) {
-                            ForEach(FeedLayout.allCases) { Text($0.title).tag($0) }
-                        }
-                        Picker("Tapping a post title opens", selection: $redditOpen) {
-                            ForEach(OpenTarget.allCases) { Text($0.title).tag($0) }
-                        }
-                    } header: {
-                        Text("Reddit")
-                    } footer: {
-                        Text("Log in with a username and password; \"Continue with Google\" is blocked inside apps. Long-press a post to open the other.")
-                    }
-                }
-                // Shown only while the source is on.
-                if store.isEnabled(.rss) {
-                    Section {
-                        NavigationLink {
-                            RSSFeedsView()
-                        } label: {
-                            LabeledContent("Feeds", value: "\(store.rssFeeds.count)")
-                        }
-                        Picker("View", selection: $rssLayout) {
-                            ForEach(FeedLayout.allCases) { Text($0.title).tag($0) }
-                        }
-                    } header: {
-                        Text("RSS")
-                    } footer: {
-                        Text("Add, remove, import or export feeds under Feeds. Tapping a post opens its link; for feeds with comment pages, like Hacker News, swipe right or press and hold to open the comments.")
                     }
                 }
                 SyncSection(sync: store.savedSync)
@@ -186,6 +123,48 @@ struct SettingsView: View {
                      ? "Your \(source.title) feed will be empty until you log in again. This also signs out of Google in the app."
                      : "Your \(source.title) feed will be empty until you log in again.")
             }
+        }
+    }
+
+    @ViewBuilder
+    private func sourceSettings(_ source: FeedSource) -> some View {
+        if let url = source.loginURL {
+            NavigationLink {
+                LoginPage(title: source.title, url: url)
+            } label: {
+                LabeledContent("Account", value: status(source))
+            }
+            logOutButton(source)
+        }
+        switch source {
+        case .reddit:
+            Toggle("Include recommendations in Home", isOn: $store.includeRedditRecommendations)
+            Picker("Tapping a post title opens", selection: $redditOpen) {
+                ForEach(OpenTarget.allCases) { Text($0.title).tag($0) }
+            }
+        case .rss:
+            NavigationLink {
+                RSSFeedsView()
+            } label: {
+                LabeledContent("Feeds", value: "\(store.rssFeeds.count)")
+            }
+        case .youtube:
+            Toggle("Include recommendations in Home", isOn: $store.includeYouTubeRecommendations)
+            Picker("Play videos in", selection: $youtubePlayback) {
+                ForEach(VideoPlayback.allCases) { Text($0.title).tag($0) }
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func sourceHelp(_ source: FeedSource) -> some View {
+        switch source {
+        case .reddit:
+            Text("Log in with a username and password. Reddit’s Google sign-in is unavailable in Royal. Long-press a post to choose how to open it.")
+        case .rss:
+            Text("Add, remove, import or export feeds under Feeds. Swipe right or press and hold a post to open its comments, when available.")
+        case .youtube:
+            Text("YouTube feeds rely on undocumented page data and may break when YouTube changes its site.")
         }
     }
 

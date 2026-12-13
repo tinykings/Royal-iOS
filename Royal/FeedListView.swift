@@ -9,17 +9,11 @@ struct FeedListView: View {
     @State private var redditMedia: MediaSelection?
     @State private var savedOnly = false
     @State private var showingSettings = false
-    // A refresh asked for by pulling the feed down; its status
-    // shows in the header until a moment after it's done.
     @State private var refresh: RefreshRun?
-    @State private var homeIsAtTop = true
     @State private var rowsBeforeRefresh: [HomeFeedRow]?
-    @AppStorage(Preference.redditLayout) private var redditLayout = FeedLayout.cards
-    @AppStorage(Preference.youtubeLayout) private var youtubeLayout = FeedLayout.cards
-    @AppStorage(Preference.rssLayout) private var rssLayout = FeedLayout.cards
+    @AppStorage(Preference.feedLayout) private var feedLayout = FeedLayout.cards
     @AppStorage(Preference.redditOpen) private var redditOpen = OpenTarget.link
     @AppStorage(Preference.youtubePlayback) private var youtubePlayback = VideoPlayback.inApp
-    @AppStorage(Preference.listWhilePlaying) private var listWhilePlaying = true
     let keys: [FeedKey]
 
     var body: some View {
@@ -29,8 +23,6 @@ struct FeedListView: View {
         let loggedOut = savedOnly ? [] : [FeedSource.reddit, .youtube].filter { source in
             keys.contains { $0.source == source } && store.loggedIn[source] == false
         }
-        // Home opens with the time of its latest refresh, and puts posts
-        // new since the previous refresh first.
         let showingHome = !savedOnly && !keys.isEmpty
         // Every source turned off in Settings leaves Home with nothing to show.
         let noSources = !savedOnly && keys.isEmpty
@@ -45,42 +37,32 @@ struct FeedListView: View {
                     // Where switching between Home and Saved scrolls to.
                     Color.clear
                         .frame(height: 0)
-                        .onGeometryChange(for: Bool.self) { geometry in
-                            geometry.frame(in: .scrollView).maxY >= -1
-                        } action: { isAtTop in
-                            homeIsAtTop = isAtTop
-                        }
                         .id(Self.topID)
                         .listRowInsets(EdgeInsets())
                         .listRowSeparator(.hidden)
                         .listRowBackground(Color.clear)
+                    if showingHome, let refresh {
+                        let items = statusItems(for: refresh, split: split, loggedOut: loggedOut)
+                        if !items.isEmpty {
+                            FeedRefreshStatus(items: items, finished: refresh.finished)
+                        }
+                    }
                     if noSources {
                         NoSourcesCard { showingSettings = true }
                     } else if !loggedOut.isEmpty || !offered.isEmpty {
                         LoginCard(sources: loggedOut, offered: offered, keys: keys)
                     }
                     ForEach(savedOnly ? [] : keys, id: \.self) { key in
-                        // A feed reloading after an error, such as just after logging in, shows
-                        // that it's refreshing rather than the error it's about to replace.
-                        if store.state(key).error != nil, store.state(key).loading, !loggedOut.contains(key.source) {
-                            HStack(spacing: 8) {
-                                ProgressView()
-                                    .controlSize(.small)
-                                Text("Refreshing \(key.title)…")
+                        // Hide stale errors while the source retries.
+                        let state = store.state(key)
+                        if !state.loading, !loggedOut.contains(key.source) {
+                            if let notice = state.notice, state.error == nil {
+                                Text("\(key.title): \(notice)")
                                     .font(.footnote)
                                     .foregroundStyle(.secondary)
-                            }
-                            .listRowSeparator(.hidden)
-                            .listRowBackground(Color.clear)
-                        } else if let notice = store.state(key).notice, store.state(key).error == nil,
-                                  !store.state(key).loading, !loggedOut.contains(key.source) {
-                            Text("\(key.title): \(notice)")
-                                .font(.footnote)
-                                .foregroundStyle(.secondary)
-                                .listRowSeparator(.hidden)
-                                .listRowBackground(Color.clear)
-                        } else if let error = store.state(key).error, !loggedOut.contains(key.source) {
-                            Section {
+                                    .listRowSeparator(.hidden)
+                                    .listRowBackground(Color.clear)
+                            } else if let error = state.error {
                                 VStack(alignment: .leading, spacing: 6) {
                                     Text("\(key.title): \(error)")
                                         .font(.footnote)
@@ -101,7 +83,7 @@ struct FeedListView: View {
                             .padding(.vertical, 40)
                             .listRowSeparator(.hidden)
                             .listRowBackground(Color.clear)
-                    } else if posts.isEmpty && keys.contains(where: { store.state($0).loading && store.state($0).error == nil }) {
+                    } else if refresh == nil && posts.isEmpty && keys.contains(where: { store.state($0).loading }) {
                         ProgressView()
                             .frame(maxWidth: .infinity)
                             .listRowSeparator(.hidden)
@@ -125,7 +107,6 @@ struct FeedListView: View {
                                 postRow(post)
                             case .divider(let date):
                                 RefreshDivider(prefix: "Previous refresh", date: date)
-                                    .id(HomeFeedRow.ID.divider)
                             }
                         }
                     } else {
@@ -175,14 +156,6 @@ struct FeedListView: View {
                     PlainToolbarItem(placement: .topBarLeading) {
                         if savedOnly {
                             SavedOnWebLink()
-                        } else if let status = refreshStatus(split: split, loggedOut: loggedOut) {
-                            status
-                                .animation(.easeInOut(duration: 0.25), value: refresh)
-                        } else if let refresh = store.lastRefresh, !posts.isEmpty {
-                            Text(RefreshDivider.time(refresh))
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
-                                .accessibilityLabel("Last refresh \(RefreshDivider.time(refresh))")
                         }
                     }
                     ToolbarItem(placement: .topBarTrailing) {
@@ -200,11 +173,6 @@ struct FeedListView: View {
                     Task { await store.refreshLoginStatus() }
                 }) {
                     SettingsView()
-                }
-                .onChange(of: refresh?.finished) { _, finished in
-                    if finished == true, showingHome, refresh?.scrollToDivider == true {
-                        proxy.scrollTo(HomeFeedRow.ID.divider, anchor: .top)
-                    }
                 }
                 .task(id: keys) { await store.load(keys) }
                 .fullScreenCover(item: $browserURL) { item in
@@ -249,57 +217,42 @@ struct FeedListView: View {
 
     private func refreshHome() async {
         guard refresh?.finished != false else { return }
-        let run = RefreshRun(id: (refresh?.id ?? 0) + 1)
+        let run = RefreshRun(keys: keys)
         refresh = run
         // Keep the rows in place until the new-post split is recalculated.
-        rowsBeforeRefresh = homeRows(store.shownSplit(keys))
-        await store.load(keys, force: true)
-        guard refresh?.id == run.id else { return }
-        var completed = run
-        completed.finished = true
-        completed.scrollToDivider = homeIsAtTop && rowsBeforeRefresh?.isEmpty == false
-            && homeRows(store.shownSplit(keys)).contains { $0.id == .divider }
+        rowsBeforeRefresh = homeRows(store.shownSplit(run.keys))
+        await store.load(run.keys, force: true)
         rowsBeforeRefresh = nil
-        refresh = completed
-        // Leaves the results up long enough to pass through them all, unless another
-        // refresh has begun since.
-        let linger = max(3, Double(keys.count) * RefreshStatus.interval)
+        refresh?.finished = true
         Task {
-            try? await Task.sleep(for: .seconds(linger))
+            try? await Task.sleep(for: .seconds(5))
             if refresh?.id == run.id { refresh = nil }
         }
     }
 
-    // The header's status while a refresh runs and a moment after.
-    private func refreshStatus(split: (new: [FeedPost], seen: [FeedPost])?, loggedOut: [FeedSource]) -> RefreshStatus? {
-        guard let refresh, !savedOnly else { return nil }
-        let items = statusItems(finished: refresh.finished, split: split, loggedOut: loggedOut)
-        guard !items.isEmpty else { return nil }
-        return RefreshStatus(items: items, finished: refresh.finished)
-    }
-
-    // Each feed's progress; once done, Home counts what's new from each.
-    private func statusItems(finished: Bool, split: (new: [FeedPost], seen: [FeedPost])?,
-                             loggedOut: [FeedSource]) -> [RefreshStatus.Item] {
-        keys.filter { !loggedOut.contains($0.source) }.map { key in
+    private func statusItems(for run: RefreshRun, split: (new: [FeedPost], seen: [FeedPost])?,
+                             loggedOut: [FeedSource]) -> [FeedRefreshStatus.Item] {
+        keys.filter { run.keys.contains($0) }.map { key in
             let state = store.state(key)
-            let phase: RefreshStatus.Phase
-            if state.loading {
+            let phase: FeedRefreshStatus.Phase
+            if loggedOut.contains(key.source) {
+                phase = .signedOut
+            } else if state.loading {
                 phase = .loading
             } else if state.error != nil {
                 phase = .failed
             } else {
-                phase = .done(new: finished ? split?.new.filter {
+                phase = .done(new: run.finished ? split?.new.filter {
                     $0.source == key.source && ($0.recommended == true) == key.isRecommendation
                 }.count : nil)
             }
-            return RefreshStatus.Item(key: key, phase: phase)
+            return FeedRefreshStatus.Item(key: key, phase: phase)
         }
     }
 
     private func postRow(_ post: FeedPost) -> some View {
         let isSaved = store.isSaved(post)
-        return PostRow(post: post, showsDate: !savedOnly, layout: layout(for: post), saved: isSaved,
+        return PostRow(post: post, showsDate: !savedOnly, layout: store.playingVideo == nil ? feedLayout : .list, saved: isSaved,
                        playing: store.playingVideo?.id == post.id,
                        onMediaTap: { redditMedia = MediaSelection(media: $0, title: post.title) })
             .contentShape(RoundedRectangle(cornerRadius: PostRow.cornerRadius))
@@ -331,18 +284,6 @@ struct FeedListView: View {
                 subscribeButton(for: post)
                 alternateActions(for: post)
             }
-    }
-
-    private func layout(for post: FeedPost) -> FeedLayout {
-        // Compact rows leave more of the feed visible under the mini player.
-        // Saved mixes every source, so it stays compact.
-        if savedOnly { return .list }
-        if listWhilePlaying && store.playingVideo != nil { return .list }
-        switch post.source {
-        case .reddit: return redditLayout
-        case .youtube: return youtubeLayout
-        case .rss: return rssLayout
-        }
     }
 
     private func saveButton(for post: FeedPost, isSaved: Bool) -> some View {
@@ -878,10 +819,10 @@ struct LoginCard: View {
     }
 }
 
-struct RefreshRun: Equatable {
-    let id: Int
+private struct RefreshRun {
+    let id = UUID()
+    let keys: [FeedKey]
     var finished = false
-    var scrollToDivider = false
 }
 
 private enum HomeFeedRow: Identifiable {
@@ -901,66 +842,48 @@ private enum HomeFeedRow: Identifiable {
     }
 }
 
-// In the header during a refresh: each source's progress, then how it went, one at a time.
-struct RefreshStatus: View {
-    enum Phase: Equatable {
+// The progress of each enabled feed, shown together at the top of Home.
+private struct FeedRefreshStatus: View {
+    enum Phase {
         case loading
-        // How many posts are new, where the feed tells new from seen.
         case done(new: Int?)
         case failed
+        case signedOut
     }
 
-    struct Item {
+    struct Item: Identifiable {
         let key: FeedKey
         let phase: Phase
+        var id: FeedKey { key }
     }
 
-    // Seconds each source stays up before the next scrolls in.
-    static let interval = 1.5
-
-    // Never empty; the feed leaves the status out when no source is refreshing.
     let items: [Item]
     let finished: Bool
-    @State private var index = 0
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
-        let item = items[index % items.count]
-        ZStack {
-            line(item)
-                .id(item.key)
-                .transition(reduceMotion ? .opacity : .asymmetric(
-                    insertion: .move(edge: .bottom).combined(with: .opacity),
-                    removal: .move(edge: .top).combined(with: .opacity)))
-        }
-        .clipped()
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel(items.map { "\($0.key.title) \(detail($0.phase))" }.joined(separator: ", "))
-        // Starts over with the first source when the results come in.
-        .task(id: finished) {
-            index = 0
-            guard items.count > 1 else { return }
-            while true {
-                try? await Task.sleep(for: .seconds(Self.interval))
-                if Task.isCancelled { return }
-                withAnimation(.easeInOut(duration: 0.3)) { index += 1 }
+        VStack(alignment: .leading, spacing: 10) {
+            Text(finished ? "Refresh complete" : "Refreshing Home")
+                .font(.subheadline.weight(.semibold))
+                .accessibilityAddTraits(.isHeader)
+            ForEach(items) { item in
+                LabeledContent {
+                    HStack(spacing: 5) {
+                        Text(detail(item.phase))
+                        icon(item.phase)
+                            .accessibilityHidden(true)
+                    }
+                } label: {
+                    Label(item.key.title, systemImage: item.key.isRecommendation ? "sparkles" : item.key.source.symbolName)
+                }
+                .font(.footnote)
             }
         }
-    }
-
-    private func line(_ item: Item) -> some View {
-        HStack(spacing: 4) {
-            Image(systemName: item.key.isRecommendation ? "sparkles" : item.key.source.symbolName)
-                .foregroundStyle(.secondary)
-            icon(item.phase)
-                .frame(width: 14)
-            if case .done(let new?) = item.phase {
-                Text(new.formatted())
-                    .foregroundStyle(.secondary)
-            }
-        }
-        .font(.caption)
-        .lineLimit(1)
+        .padding(12)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: PostRow.cornerRadius))
+        .listRowInsets(EdgeInsets(top: 5, leading: 16, bottom: 5, trailing: 16))
+        .listRowSeparator(.hidden)
+        .listRowBackground(Color.clear)
     }
 
     @ViewBuilder
@@ -975,6 +898,8 @@ struct RefreshStatus: View {
         case .failed:
             Image(systemName: "exclamationmark.triangle.fill")
                 .foregroundStyle(.orange)
+        case .signedOut:
+            Image(systemName: "person.crop.circle")
         }
     }
 
@@ -985,6 +910,7 @@ struct RefreshStatus: View {
         case .done(0): "Nothing new"
         case .done(let new?): "\(new) new"
         case .failed: "Couldn't refresh"
+        case .signedOut: "Sign in to refresh"
         }
     }
 }
