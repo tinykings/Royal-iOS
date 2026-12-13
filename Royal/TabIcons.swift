@@ -1,5 +1,15 @@
 import SwiftUI
 
+extension FeedSource {
+    var symbolName: String {
+        switch self {
+        case .rss: "newspaper"
+        case .reddit: "bubble.left.and.bubble.right"
+        case .youtube: "film"
+        }
+    }
+}
+
 // Tab bar icons the system tab bar can't make from a plain SF Symbol name.
 @MainActor
 enum TabIcons {
@@ -22,22 +32,15 @@ enum TabIcons {
         return (renderer.uiImage ?? UIImage()).withRenderingMode(.alwaysTemplate)
     }()
 
-    // RedditGlyph rendered once as a template image, so the tab bar tints it
-    // like the other icons.
-    static let reddit: UIImage = {
-        let renderer = ImageRenderer(content: RedditGlyph().frame(width: 32, height: 30).foregroundStyle(.black))
-        renderer.scale = 3
-        return (renderer.uiImage ?? UIImage()).withRenderingMode(.alwaysTemplate)
-    }()
-
     // Tabs get equal slots, so the narrow end icons sit farther from their neighbors
     // than the wide crown does. The end icons are drawn this far off center toward
     // the middle to even out the gaps.
     private static let endNudge: CGFloat = 6
 
-    // The RSS feed icon: a dot with two waves spreading from it, nudged right.
+    // Nudge the newspaper toward the crown to mirror the Settings gear.
     static let rss: UIImage = {
-        let renderer = ImageRenderer(content: RSSGlyph().frame(width: 26, height: 26)
+        let renderer = ImageRenderer(content: Image(systemName: FeedSource.rss.symbolName)
+            .font(.system(size: 23))
             .padding(.leading, endNudge * 2)
             .foregroundStyle(.black))
         renderer.scale = 3
@@ -54,28 +57,6 @@ enum TabIcons {
         renderer.scale = 3
         return (renderer.uiImage ?? UIImage()).withRenderingMode(.alwaysTemplate)
     }()
-}
-
-// The standard RSS icon drawn in the current foreground style, since SF Symbols has
-// none: a dot in the bottom-left corner and two quarter circles around it.
-struct RSSGlyph: View {
-    var body: some View {
-        Canvas { context, size in
-            let side = min(size.width, size.height)
-            let origin = CGPoint(x: (size.width - side) / 2, y: (size.height + side) / 2)
-            let line = side * 0.15
-            let dot = side * 0.13
-            context.fill(Path(ellipseIn: CGRect(x: origin.x, y: origin.y - dot * 2, width: dot * 2, height: dot * 2)),
-                         with: .foreground)
-            let corner = CGPoint(x: origin.x + dot * 0.2, y: origin.y - dot * 0.2)
-            for radius in [side * 0.52, side * 0.88] {
-                var arc = Path()
-                arc.addArc(center: corner, radius: radius, startAngle: .degrees(-90), endAngle: .degrees(0), clockwise: false)
-                context.stroke(arc, with: .foreground, style: StrokeStyle(lineWidth: line, lineCap: .round))
-            }
-        }
-        .accessibilityHidden(true)
-    }
 }
 
 // The crown from the app icon: two side points and a diamond center over a separate
@@ -110,42 +91,6 @@ struct RoyalCrown: Shape {
         return path.applying(CGAffineTransform(translationX: -bounds.midX, y: -bounds.midY)
             .concatenating(CGAffineTransform(scaleX: scale, y: scale))
             .concatenating(CGAffineTransform(translationX: rect.midX, y: rect.midY)))
-    }
-}
-
-// Simplified Snoo (Reddit's alien) drawn in the current foreground style, since
-// SF Symbols has no Reddit logo. Laid out on a 24×24 grid and scaled to fit.
-struct RedditGlyph: View {
-    var body: some View {
-        Canvas { context, size in
-            let scale = min(size.width, size.height) / 24
-            context.translateBy(x: (size.width - 24 * scale) / 2, y: (size.height - 24 * scale) / 2)
-            context.scaleBy(x: scale, y: scale)
-            func circle(_ x: CGFloat, _ y: CGFloat, _ r: CGFloat) -> Path {
-                Path(ellipseIn: CGRect(x: x - r, y: y - r, width: r * 2, height: r * 2))
-            }
-
-            // Head, ears, antenna and its tip.
-            context.fill(Path(ellipseIn: CGRect(x: 2.5, y: 9, width: 19, height: 13)), with: .foreground)
-            context.fill(circle(3.6, 11.4, 2.3), with: .foreground)
-            context.fill(circle(20.4, 11.4, 2.3), with: .foreground)
-            var antenna = Path()
-            antenna.move(to: CGPoint(x: 12, y: 9.5))
-            antenna.addLine(to: CGPoint(x: 13.6, y: 3.2))
-            antenna.addLine(to: CGPoint(x: 17.2, y: 4))
-            context.stroke(antenna, with: .foreground, style: StrokeStyle(lineWidth: 1.4, lineCap: .round, lineJoin: .round))
-            context.fill(circle(18.6, 4.2, 2), with: .foreground)
-
-            // Eyes and smile cut out of the head.
-            context.blendMode = .destinationOut
-            context.fill(circle(8.4, 14.6, 1.7), with: .color(.black))
-            context.fill(circle(15.6, 14.6, 1.7), with: .color(.black))
-            var smile = Path()
-            smile.move(to: CGPoint(x: 8.6, y: 18))
-            smile.addQuadCurve(to: CGPoint(x: 15.4, y: 18), control: CGPoint(x: 12, y: 20.4))
-            context.stroke(smile, with: .color(.black), style: StrokeStyle(lineWidth: 1.2, lineCap: .round))
-        }
-        .accessibilityHidden(true)
     }
 }
 

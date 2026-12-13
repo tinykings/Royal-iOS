@@ -22,7 +22,7 @@ struct ContentView: View {
             TabView(selection: $store.selectedTab) {
                 sourceTab(.rss, icon: Image(uiImage: TabIcons.rss)) { RSSFeedView() }
                     .tag(AppTab.rss)
-                sourceTab(.reddit, icon: Image(uiImage: TabIcons.reddit)) { RedditFeedView() }
+                sourceTab(.reddit, icon: Image(systemName: FeedSource.reddit.symbolName)) { RedditFeedView() }
                     .tag(AppTab.reddit)
                 CombinedFeedView()
                     .tabItem {
@@ -30,7 +30,7 @@ struct ContentView: View {
                             .accessibilityLabel("All")
                     }
                     .tag(AppTab.all)
-                sourceTab(.youtube, icon: Image(systemName: "play.rectangle")) { YouTubeFeedView() }
+                sourceTab(.youtube, icon: Image(systemName: FeedSource.youtube.symbolName)) { YouTubeFeedView() }
                     .tag(AppTab.youtube)
                 SettingsView()
                     .tabItem { Image(uiImage: TabIcons.settings).accessibilityLabel("Settings") }

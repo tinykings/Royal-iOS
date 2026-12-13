@@ -11,7 +11,7 @@ SCREEN RECORDING
 Recorded on [iPhone model], iOS [version], starting from launch.
 
 1. PURPOSE AND AUDIENCE
-Royal combines Reddit, RSS and YouTube subscriptions in one feed. Users can also browse YouTube recommendations, save posts to their private iCloud database and play videos in the app.
+Royal is an independent reader unaffiliated with Reddit or YouTube. The newspaper, conversation bubbles and film icons identify articles, discussions and videos. Royal combines Reddit, RSS and YouTube subscriptions in one feed. Users can also browse YouTube recommendations, save posts to their private iCloud database and play videos in the app.
 
 2. HOW TO USE / DEMO ACCOUNTS
 - RSS works with no login: turn on RSS in Settings > Sources, then open the RSS tab. Its list button, or Settings > RSS > Feeds, looks up and adds feeds from a feed's or website's address, removes them, and imports or exports OPML files.

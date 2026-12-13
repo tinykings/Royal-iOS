@@ -1385,7 +1385,8 @@ struct PostRow: View {
                     Image(systemName: "speaker.wave.2.fill")
                         .foregroundStyle(.tint)
                 } else if showsSource {
-                    Image(systemName: icon)
+                    Image(systemName: post.source.symbolName)
+                        .accessibilityLabel(post.source.title)
                         .foregroundStyle(color)
                 }
                 Text(meta)
@@ -1394,14 +1395,6 @@ struct PostRow: View {
             // Keeps the meta line clear of the heart in the corner, saved or not.
             .padding(.trailing, heartOnThumbnail ? 0 : 18)
             .font(.caption)
-        }
-    }
-
-    private var icon: String {
-        switch post.source {
-        case .reddit: "r.circle.fill"
-        case .rss: "dot.radiowaves.up.forward"
-        case .youtube: "play.rectangle.fill"
         }
     }
 

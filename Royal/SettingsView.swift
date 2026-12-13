@@ -72,7 +72,7 @@ struct SettingsView: View {
                 } header: {
                     Text("Sources")
                 } footer: {
-                    Text("A source turned off leaves the All feed, and its tab becomes a dot.")
+                    Text("Turning off a source removes it from All and replaces its tab with a dot. Royal is an independent reader and is unaffiliated with the services listed here.")
                 }
                 Section {
                     NavigationLink {
