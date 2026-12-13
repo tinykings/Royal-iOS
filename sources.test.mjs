@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { CONFIG, fetchReddit, fetchSubscribedSubreddits, NotLoggedInError, parseRedditHome, redditForYouURL, showFewerRedditPosts } from "./sources.js";
+import { CONFIG, fetchReddit, fetchSubscribedSubreddits, NotLoggedInError, parseRedditHome, redditForYouURL } from "./sources.js";
 
 test("Reddit Home follows the For You tab when Reddit opens Following by default", () => {
   const home = "https://www.reddit.com/";
@@ -12,66 +12,6 @@ test("Reddit Home follows the For You tab when Reddit opens Following by default
   assert.equal(redditForYouURL(document, home), home + "?feed=for_you");
   assert.equal(redditForYouURL(document, home + "?feed=for_you"), null);
 });
-
-test("Reddit recommendation feedback uses Show Fewer on the selected post only", async () => {
-  const { document, opened, clicked } = redditFeedbackPage();
-  assert.equal(await showFewerRedditPosts(document, "t3_target", async () => {}), "applied");
-  assert.deepEqual(opened, ["t3_target"]);
-  assert.deepEqual(clicked, ["t3_target"]);
-});
-
-test("Reddit recommendation feedback skips Hide and does not assume an unconfirmed click succeeded", async () => {
-  const hideOnly = redditFeedbackPage({ label: "Hide" });
-  assert.equal(await showFewerRedditPosts(hideOnly.document, "t3_target", async () => {}), "unavailable");
-  assert.deepEqual(hideOnly.clicked, []);
-
-  const unconfirmed = redditFeedbackPage({ confirm: false });
-  assert.equal(await showFewerRedditPosts(unconfirmed.document, "t3_target", async () => {}), "unconfirmed");
-  assert.deepEqual(unconfirmed.clicked, ["t3_target"]);
-});
-
-test("Reddit recommendation feedback uses the new mobile menu and ignores a stale menu", async () => {
-  const { document, clicked } = redditFeedbackPage({ portal: true });
-  assert.equal(await showFewerRedditPosts(document, "t3_target", async () => {}), "applied");
-  assert.deepEqual(clicked, ["t3_target"]);
-});
-
-function redditFeedbackPage({ label = "Show fewer posts like this", confirm = true, portal = false } = {}) {
-  const opened = [];
-  const clicked = [];
-  const staleItem = { matches: () => true, click: () => clicked.push("stale") };
-  const portalItems = portal ? [staleItem] : [];
-  const posts = ["t3_other", "t3_target"].map(id => {
-    const trigger = {
-      click() {
-        opened.push(id);
-        if (portal) portalItems.push(action);
-      },
-    };
-    const action = {
-      textContent: label,
-      matches: () => true,
-      click() {
-        clicked.push(id);
-        if (confirm) post.isConnected = false;
-      },
-    };
-    const menu = {
-      querySelector: selector => selector.startsWith("button") ? trigger : null,
-      querySelectorAll: () => !portal && opened.includes(id) ? [action] : [],
-    };
-    const post = { id, isConnected: true, getClientRects: () => [{}], querySelector: () => menu };
-    return post;
-  });
-  const document = {
-    querySelectorAll: selector => {
-      if (selector === "shreddit-post") return posts;
-      if (selector === "#post-overflow-showFewer") return portalItems;
-      return [];
-    },
-  };
-  return { document, opened, clicked };
-}
 
 test("Reddit Home preserves displayed recommendations and extracts the original photo or playable video", () => {
   const element = (attrs, select = () => null) => ({

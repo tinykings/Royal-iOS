@@ -33,7 +33,7 @@ USER-GENERATED CONTENT: Royal displays third-party posts. Users can report or bl
 3. EXTERNAL SERVICES
 - Reddit (reddit.com): post listings for the user's followed subreddits, with the user's own login.
 - RSS feeds the user adds, fetched from each feed's own site with no cookies (by default hnrss.org, krebsonsecurity.com, pitchfork.com and theverge.com).
-- YouTube / Google: sign-in, subscriptions, recommendations, subscribe/unsubscribe and Not Interested. Videos use YouTube’s embedded player with a mobile watch page fallback.
+- YouTube / Google: sign-in, subscriptions, recommendations and subscribe/unsubscribe. Videos use YouTube’s embedded player with a mobile watch page fallback.
 - Apple CloudKit syncs saved posts and seen IDs in the user’s private database. Royal Saved (royal.tinyk.ing/saved) uses Apple sign-in to access saved posts. iCloud key-value storage backs up RSS feed lists.
 ADVERTISING: Royal has no advertising SDK and sells no ad placements. YouTube may show ads during in-app playback. Third-party sites opened in Royal may also display ads.
 
