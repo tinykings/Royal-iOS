@@ -66,6 +66,8 @@ struct FeedPost: Codable, Identifiable {
     // Reddit's full-size image and playable stream, separate from the feed thumbnail.
     var mediaImage: String? = nil
     var mediaVideo: String? = nil
+    // Optional for posts saved by earlier versions.
+    var recommended: Bool? = nil
 }
 
 enum FeedError: LocalizedError {
@@ -501,7 +503,7 @@ final class FeedSession: NSObject, WKNavigationDelegate, WKScriptMessageHandlerW
     private static let showsNSFW = false
 
     // The followed subreddits, A to Z.
-    func subreddits() async throws -> [String] {
+    private func subreddits() async throws -> [String] {
         guard !sourcesScript.isEmpty else { throw FeedError.failed("sources.js missing from app bundle") }
         let result = try await run(sourcesScript + "return JSON.stringify(await Royal.fetchSubscribedSubreddits({ nsfw }));",
                                    ["nsfw": Self.showsNSFW])
@@ -513,19 +515,18 @@ final class FeedSession: NSObject, WKNavigationDelegate, WKScriptMessageHandlerW
         guard !sourcesScript.isEmpty else { throw FeedError.failed("sources.js missing from app bundle") }
         if key == .redditHome {
             guard await isLoggedIn(.reddit) else { throw FeedError.notLoggedIn("Reddit") }
+            // For You mixes followed communities with recommendations. Home already has
+            // a feed of followed communities, so only bring in the other posts here.
+            let followed = Set(try await subreddits().map { "r/" + $0.lowercased() })
             let posts = try await RedditHomePage().posts(script: sourcesScript, limit: limit)
-            return Page(posts: posts)
+            return Page(posts: posts.filter { !followed.contains($0.label.lowercased()) })
         }
-        var arguments: [String: Any] = ["source": key.source.rawValue, "limit": limit, "subreddit": "",
+        var arguments: [String: Any] = ["source": key.source.rawValue, "limit": limit,
                                         "nsfw": Self.showsNSFW]
         switch key {
         case .reddit(let sort, let timeframe):
             arguments["sort"] = sort
             arguments["timeframe"] = timeframe
-        case .subreddit(let name):
-            arguments["sort"] = "top"
-            arguments["timeframe"] = "day"
-            arguments["subreddit"] = name
         case .rss:
             // Fetched natively; see FeedStore.fetchRSS.
             throw FeedError.failed("RSS feeds aren't fetched by sources.js")
@@ -536,7 +537,7 @@ final class FeedSession: NSObject, WKNavigationDelegate, WKScriptMessageHandlerW
         }
         let result = try await run(sourcesScript + """
             const fetchers = {
-              reddit: async () => ({ posts: await Royal.fetchReddit(limit, { sort, timeframe, subreddit, nsfw }) }),
+              reddit: async () => ({ posts: await Royal.fetchReddit(limit, { sort, timeframe, nsfw }) }),
               youtube: async () => {
                 const notInterestedTokens = {};
                 const posts = await Royal.fetchYouTube(limit, { feed, notInterestedTokens });

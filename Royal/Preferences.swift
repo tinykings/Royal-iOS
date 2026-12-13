@@ -11,10 +11,9 @@ enum Preference {
     static let youtubePlayback = "youtubePlayback"
     static let listWhilePlaying = "listWhilePlaying"
     static let feedTextSize = "feedTextSize"
-    // The Reddit tab's last chosen sort.
-    static let redditSort = "redditSort"
-    // Sources turned off in Settings, comma separated. Their tabs show a dot and
-    // their posts leave the All feed.
+    static let includeRedditRecommendations = "includeRedditRecommendations"
+    static let includeYouTubeRecommendations = "includeYouTubeRecommendations"
+    // Sources turned off in Settings, comma separated.
     static let disabledSources = "disabledSources"
     // Words whose posts are hidden, as a string array (BlockedWords).
     static let blockedWords = "blockedWords"

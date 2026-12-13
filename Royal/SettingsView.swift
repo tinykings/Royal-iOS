@@ -3,6 +3,7 @@ import WebKit
 
 struct SettingsView: View {
     @EnvironmentObject private var store: FeedStore
+    @Environment(\.dismiss) private var dismiss
     @State private var diagnostics = ""
     @State private var confirmingLogOut: FeedSource?
     @AppStorage(Preference.youtubeLayout) private var youtubeLayout = FeedLayout.cards
@@ -72,7 +73,7 @@ struct SettingsView: View {
                 } header: {
                     Text("Sources")
                 } footer: {
-                    Text("Turning off a source removes it from All and replaces its tab with a dot. Royal is an independent reader and is unaffiliated with the services listed here.")
+                    Text("Turn sources on or off to change what appears in Home. Royal is an independent reader and is unaffiliated with the services listed here.")
                 }
                 Section {
                     NavigationLink {
@@ -92,6 +93,7 @@ struct SettingsView: View {
                             LabeledContent("Account", value: status(.youtube))
                         }
                         logOutButton(.youtube)
+                        Toggle("Include recommendations in Home", isOn: $store.includeYouTubeRecommendations)
                         Picker("View", selection: $youtubeLayout) {
                             ForEach(FeedLayout.allCases) { Text($0.title).tag($0) }
                         }
@@ -103,7 +105,7 @@ struct SettingsView: View {
                     } header: {
                         Text("YouTube")
                     } footer: {
-                        Text("Cards show a large thumbnail with the title below. With the in-app player, every section can switch to List view while a video plays. YouTube feeds rely on undocumented page data and may break when YouTube changes its site.")
+                        Text("Cards show a large thumbnail with the title below. With the in-app player, the feed can switch to List view while a video plays. YouTube feeds rely on undocumented page data and may break when YouTube changes its site.")
                     }
                 }
                 // Shown only while the source is on.
@@ -115,6 +117,7 @@ struct SettingsView: View {
                             LabeledContent("Account", value: status(.reddit))
                         }
                         logOutButton(.reddit)
+                        Toggle("Include recommendations in Home", isOn: $store.includeRedditRecommendations)
                         Picker("View", selection: $redditLayout) {
                             ForEach(FeedLayout.allCases) { Text($0.title).tag($0) }
                         }
@@ -165,6 +168,11 @@ struct SettingsView: View {
             }
             .navigationTitle("Settings")
             .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Done") { dismiss() }
+                }
+            }
             // Runs again when returning from a login page.
             .onAppear { Task { await store.refreshLoginStatus() } }
             .confirmationDialog(confirmingLogOut.map { "Log out of \($0.title)?" } ?? "",

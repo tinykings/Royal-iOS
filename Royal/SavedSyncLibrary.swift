@@ -275,7 +275,8 @@ enum SavedSyncCodec {
                         image: httpURL(post.image), imageAspect: post.imageAspect, videoId: post.videoId,
                         published: post.published, publishedAt: post.publishedAt, nsfw: post.nsfw,
                         channelId: post.channelId,
-                        mediaImage: httpURL(post.mediaImage), mediaVideo: httpURL(post.mediaVideo))
+                        mediaImage: httpURL(post.mediaImage), mediaVideo: httpURL(post.mediaVideo),
+                        recommended: post.recommended)
     }
 
     static func encodePost(_ post: FeedPost) -> String {

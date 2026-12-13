@@ -637,7 +637,7 @@ struct OPMLDocument: FileDocument {
 
 // MARK: Managing feeds
 
-// The feed list, from Settings or the RSS tab's header: add by pasting an address,
+// The feed list in Settings: add by pasting an address,
 // swipe to remove, and import or export OPML.
 struct RSSFeedsView: View {
     @EnvironmentObject private var store: FeedStore

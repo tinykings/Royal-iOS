@@ -2,76 +2,60 @@ import SafariServices
 import SwiftUI
 import WebKit
 
-struct FeedListView<Trailing: View>: View {
+struct FeedListView: View {
     @EnvironmentObject private var store: FeedStore
     @Environment(\.openURL) private var openURL
     @State private var browserURL: BrowserURL?
     @State private var redditMedia: MediaSelection?
-    @State private var scrolledAway = false
+    @State private var savedOnly = false
+    @State private var showingSettings = false
     // A refresh asked for by pulling the feed down; its status
     // shows in the header until a moment after it's done.
     @State private var refresh: RefreshRun?
-    @State private var allFeedIsAtTop = true
-    @State private var allRowsBeforeRefresh: [AllFeedRow]?
+    @State private var homeIsAtTop = true
+    @State private var rowsBeforeRefresh: [HomeFeedRow]?
     @AppStorage(Preference.redditLayout) private var redditLayout = FeedLayout.cards
     @AppStorage(Preference.youtubeLayout) private var youtubeLayout = FeedLayout.cards
     @AppStorage(Preference.rssLayout) private var rssLayout = FeedLayout.cards
     @AppStorage(Preference.redditOpen) private var redditOpen = OpenTarget.link
     @AppStorage(Preference.youtubePlayback) private var youtubePlayback = VideoPlayback.inApp
     @AppStorage(Preference.listWhilePlaying) private var listWhilePlaying = true
-    let title: String
-    // The tab showing this feed; tapping it again scrolls to the top.
-    let tab: AppTab
     let keys: [FeedKey]
-    var showsSource = false
-    // Shows the saved posts instead of the feeds in `keys`.
-    var savedOnly = false
-    // The header toggle's current choice, shown beside the title since the toggles are icons.
-    var subtitle: String? = nil
-    // A menu to show in place of the title.
-    var titleMenu: AnyView? = nil
-    // What to say when the feed has nothing to show, in place of "No posts to show."
-    var emptyText: String? = nil
-    // Optional nav bar control; when present the title moves to the leading edge.
-    @ViewBuilder var trailing: Trailing
 
     var body: some View {
         // NSFW posts are left out, saved ones and ones cached from before included.
         let posts = savedOnly ? store.savedPosts.filter { $0.nsfw != true } : store.shownPosts(keys)
-        // The header slides away while scrolling down, leaving more room for the feed,
-        // and comes back on scrolling up, so its controls stay in reach during a video.
-        let headerHidden = scrolledAway
         // Feeds needing an account start with a card for logging in, in place of their errors.
         let loggedOut = savedOnly ? [] : [FeedSource.reddit, .youtube].filter { source in
             keys.contains { $0.source == source } && store.loggedIn[source] == false
         }
-        // The All feed opens with the time of its latest refresh, and puts posts
+        // Home opens with the time of its latest refresh, and puts posts
         // new since the previous refresh first.
-        let isAll = tab == .all && !savedOnly && !keys.isEmpty
-        // Every source turned off in Settings leaves the All feed with nothing to show.
-        let noSources = tab == .all && !savedOnly && keys.isEmpty
-        // Until sources are chosen, the All feed offers to turn on the ones that start off.
-        let offered = tab == .all && !savedOnly && !store.sourcesChosen
+        let showingHome = !savedOnly && !keys.isEmpty
+        // Every source turned off in Settings leaves Home with nothing to show.
+        let noSources = !savedOnly && keys.isEmpty
+        // Until sources are chosen, Home offers to turn on the ones that start off.
+        let offered = !savedOnly && !store.sourcesChosen
             ? FeedSource.allCases.filter { !store.isEnabled($0) } : []
         // New posts first, then a line at the previous refresh and everything from before it.
-        let split = isAll ? store.shownSplit(keys) : nil
+        let split = showingHome ? store.shownSplit(keys) : nil
         NavigationStack {
             ScrollViewReader { proxy in
                 List {
-                    // Where tapping the tab again scrolls to.
+                    // Where switching between Home and Saved scrolls to.
                     Color.clear
                         .frame(height: 0)
                         .onGeometryChange(for: Bool.self) { geometry in
                             geometry.frame(in: .scrollView).maxY >= -1
                         } action: { isAtTop in
-                            allFeedIsAtTop = isAtTop
+                            homeIsAtTop = isAtTop
                         }
                         .id(Self.topID)
                         .listRowInsets(EdgeInsets())
                         .listRowSeparator(.hidden)
                         .listRowBackground(Color.clear)
                     if noSources {
-                        NoSourcesCard()
+                        NoSourcesCard { showingSettings = true }
                     } else if !loggedOut.isEmpty || !offered.isEmpty {
                         LoginCard(sources: loggedOut, offered: offered, keys: keys)
                     }
@@ -82,7 +66,7 @@ struct FeedListView<Trailing: View>: View {
                             HStack(spacing: 8) {
                                 ProgressView()
                                     .controlSize(.small)
-                                Text("Refreshing \(key.source.title)…")
+                                Text("Refreshing \(key.title)…")
                                     .font(.footnote)
                                     .foregroundStyle(.secondary)
                             }
@@ -90,7 +74,7 @@ struct FeedListView<Trailing: View>: View {
                             .listRowBackground(Color.clear)
                         } else if let notice = store.state(key).notice, store.state(key).error == nil,
                                   !store.state(key).loading, !loggedOut.contains(key.source) {
-                            Text("\(key.source.title): \(notice)")
+                            Text("\(key.title): \(notice)")
                                 .font(.footnote)
                                 .foregroundStyle(.secondary)
                                 .listRowSeparator(.hidden)
@@ -98,10 +82,10 @@ struct FeedListView<Trailing: View>: View {
                         } else if let error = store.state(key).error, !loggedOut.contains(key.source) {
                             Section {
                                 VStack(alignment: .leading, spacing: 6) {
-                                    Text("\(key.source.title): \(error)")
+                                    Text("\(key.title): \(error)")
                                         .font(.footnote)
                                         .foregroundStyle(.secondary)
-                                    Button("Settings") { store.selectedTab = .settings }
+                                    Button("Settings") { showingSettings = true }
                                         .font(.footnote)
                                 }
                                 .listRowBackground(Color.clear)
@@ -125,8 +109,7 @@ struct FeedListView<Trailing: View>: View {
                     } else if posts.isEmpty && loggedOut.isEmpty && !noSources
                                 && keys.allSatisfy({ store.state($0).loaded && !store.state($0).loading
                                     && store.state($0).error == nil && store.state($0).notice == nil }) {
-                        // A quiet subreddit can have nothing in Top today.
-                        Text(emptyText ?? "No posts to show.")
+                        Text("No posts to show.")
                             .font(.footnote)
                             .foregroundStyle(.secondary)
                             .frame(maxWidth: .infinity)
@@ -136,13 +119,13 @@ struct FeedListView<Trailing: View>: View {
                             .listRowBackground(Color.clear)
                     }
                     if let split {
-                        ForEach(allRowsBeforeRefresh ?? allRows(split)) { row in
+                        ForEach(rowsBeforeRefresh ?? homeRows(split)) { row in
                             switch row {
                             case .post(let post):
                                 postRow(post)
                             case .divider(let date):
                                 RefreshDivider(prefix: "Previous refresh", date: date)
-                                    .id(AllFeedRow.ID.divider)
+                                    .id(HomeFeedRow.ID.divider)
                             }
                         }
                     } else {
@@ -155,96 +138,72 @@ struct FeedListView<Trailing: View>: View {
                 // Posts sit on tiles over the grouped background.
                 .scrollContentBackground(.hidden)
                 .background(Color(.systemGroupedBackground))
-                .hidesHeaderOnScroll($scrolledAway)
                 // Pulling down past the top refreshes, with the king coming down into the gap in
                 // place of the system spinner, like the horse from the bottom. Only a drag counts,
                 // so the bounce after a fling leaves it alone.
-                .modifier(FeedRefreshPull(enabled: refresh?.finished != false) {
-                    Task { await refreshFeeds(isAll: isAll) }
+                .modifier(FeedRefreshPull(enabled: showingHome && refresh?.finished != false) {
+                    Task { await refreshHome() }
                 })
-                // Tapping the tab again scrolls to the top.
-                .onChange(of: store.reselected?.count) {
-                    guard store.reselected?.tab == tab else { return }
-                    withAnimation { proxy.scrollTo(Self.topID, anchor: .top) }
-                    scrolledAway = false
+                .onChange(of: savedOnly) {
+                    proxy.scrollTo(Self.topID, anchor: .top)
                 }
-                // Keep header visibility changes out of the list's animation transaction.
-                // Animating the whole List can fade/reposition its lazily measured rows
-                // when the navigation bar changes the scroll view's insets.
-                .toolbar(headerHidden ? .hidden : .visible, for: .navigationBar)
+                .onChange(of: keys) { rowsBeforeRefresh = nil }
                 .alert("Couldn't change subscription", isPresented: Binding(
-                    get: { store.subscribeError != nil && keys.contains(.youtubeHome) },
+                    get: { store.subscribeError != nil },
                     set: { if !$0 { store.subscribeError = nil } })) {
                     Button("OK", role: .cancel) {}
                 } message: {
                     Text(store.subscribeError ?? "")
                 }
                 .alert("Couldn't send YouTube feedback", isPresented: Binding(
-                    get: { store.notInterestedError != nil && keys.contains(.youtubeHome) },
+                    get: { store.notInterestedError != nil },
                     set: { if !$0 { store.notInterestedError = nil } })) {
                     Button("OK", role: .cancel) {}
                 } message: {
                     Text(store.notInterestedError ?? "")
                 }
-                .navigationTitle(Trailing.self == EmptyView.self ? title : "")
                 .navigationBarTitleDisplayMode(.inline)
                 .toolbar {
-                    if Trailing.self != EmptyView.self {
-                        PlainToolbarItem(placement: .topBarLeading) {
-                            HStack(spacing: 8) {
-                                if let titleMenu {
-                                    titleMenu
-                                } else {
-                                    Text(title)
-                                        .font(.headline)
-                                        .accessibilityAddTraits(.isHeader)
-                                }
-                                // A refresh's status takes the place of what's normally here. With
-                                // a subreddit's name showing, there's only room for its icon.
-                                if let status = refreshStatus(split: split, loggedOut: loggedOut,
-                                                              showsText: titleMenu == nil || subtitle != nil) {
-                                    status
-                                } else {
-                                    if let subtitle {
-                                        Text(subtitle)
-                                            .font(.subheadline.weight(.medium))
-                                            .foregroundStyle(.secondary)
-                                    }
-                                    if savedOnly {
-                                        SavedOnWebLink()
-                                    }
-                                    // The All feed's latest refresh.
-                                    if isAll, let refresh = store.lastRefresh, !posts.isEmpty {
-                                        Text(RefreshDivider.time(refresh))
-                                            .font(.subheadline)
-                                            .foregroundStyle(.tertiary)
-                                            .accessibilityLabel("Last refresh \(RefreshDivider.time(refresh))")
-                                    }
-                                }
-                            }
-                            .fixedSize()
-                            .animation(.easeInOut(duration: 0.25), value: refresh)
+                    PlainToolbarItem(placement: .principal) {
+                        Picker("Feed", selection: $savedOnly) {
+                            Text("Home").tag(false)
+                            Text("Saved").tag(true)
                         }
-                        PlainToolbarItem(placement: .topBarTrailing) {
-                            trailing
+                        .pickerStyle(.segmented)
+                        .frame(width: 160)
+                    }
+                    PlainToolbarItem(placement: .topBarLeading) {
+                        if savedOnly {
+                            SavedOnWebLink()
+                        } else if let status = refreshStatus(split: split, loggedOut: loggedOut) {
+                            status
+                                .animation(.easeInOut(duration: 0.25), value: refresh)
+                        } else if let refresh = store.lastRefresh, !posts.isEmpty {
+                            Text(RefreshDivider.time(refresh))
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                                .accessibilityLabel("Last refresh \(RefreshDivider.time(refresh))")
                         }
                     }
-                    // No controls here and a centered title, so the status has this side to itself.
-                    if Trailing.self == EmptyView.self {
-                        PlainToolbarItem(placement: .topBarTrailing) {
-                            refreshStatus(split: split, loggedOut: loggedOut, showsText: true)
-                                .fixedSize()
-                                .animation(.easeInOut(duration: 0.25), value: refresh)
-                        }
+                    ToolbarItem(placement: .topBarTrailing) {
+                        Button("Settings", systemImage: "gearshape") { showingSettings = true }
                     }
                 }
-                .systemRefreshable(!Self.canPull) { await refreshFeeds(isAll: isAll) }
+                .systemRefreshable(savedOnly || !Self.canPull) {
+                    if savedOnly {
+                        await refreshSaved()
+                    } else if showingHome {
+                        await refreshHome()
+                    }
+                }
+                .sheet(isPresented: $showingSettings, onDismiss: {
+                    Task { await store.refreshLoginStatus() }
+                }) {
+                    SettingsView()
+                }
                 .onChange(of: refresh?.finished) { _, finished in
-                    guard finished == true, let refresh, refresh.isAll == isAll else { return }
-                    if refresh.scrollToDivider {
-                        proxy.scrollTo(AllFeedRow.ID.divider, anchor: .top)
-                    } else if !isAll {
-                        proxy.scrollTo(Self.topID, anchor: .top)
+                    if finished == true, showingHome, refresh?.scrollToDivider == true {
+                        proxy.scrollTo(HomeFeedRow.ID.divider, anchor: .top)
                     }
                 }
                 .task(id: keys) { await store.load(keys) }
@@ -273,32 +232,34 @@ struct FeedListView<Trailing: View>: View {
         if #available(iOS 18, *) { true } else { false }
     }
 
-    private func allRows(_ split: (new: [FeedPost], seen: [FeedPost])) -> [AllFeedRow] {
-        var rows = split.new.map(AllFeedRow.post)
+    private func homeRows(_ split: (new: [FeedPost], seen: [FeedPost])) -> [HomeFeedRow] {
+        var rows = split.new.map(HomeFeedRow.post)
         if let date = store.previousRefresh, !split.new.isEmpty, !split.seen.isEmpty {
             rows.append(.divider(date))
         }
-        rows.append(contentsOf: split.seen.map(AllFeedRow.post))
+        rows.append(contentsOf: split.seen.map(HomeFeedRow.post))
         return rows
     }
 
-    private func refreshFeeds(isAll: Bool) async {
+    @MainActor
+    private func refreshSaved() async {
+        store.savedSync.scheduleSync(after: 0)
+        await store.savedSync.waitUntilIdle(timeout: 4)
+    }
+
+    private func refreshHome() async {
         guard refresh?.finished != false else { return }
-        let run = RefreshRun(id: (refresh?.id ?? 0) + 1, isAll: isAll)
+        let run = RefreshRun(id: (refresh?.id ?? 0) + 1)
         refresh = run
-        if isAll {
-            // Keep the rows in place while each source loads and the new-post split is recalculated.
-            allRowsBeforeRefresh = allRows(store.shownSplit(keys))
-        }
+        // Keep the rows in place until the new-post split is recalculated.
+        rowsBeforeRefresh = homeRows(store.shownSplit(keys))
         await store.load(keys, force: true)
         guard refresh?.id == run.id else { return }
         var completed = run
         completed.finished = true
-        if isAll {
-            completed.scrollToDivider = allFeedIsAtTop && allRowsBeforeRefresh?.isEmpty == false
-                && allRows(store.shownSplit(keys)).contains { $0.id == .divider }
-            allRowsBeforeRefresh = nil
-        }
+        completed.scrollToDivider = homeIsAtTop && rowsBeforeRefresh?.isEmpty == false
+            && homeRows(store.shownSplit(keys)).contains { $0.id == .divider }
+        rowsBeforeRefresh = nil
         refresh = completed
         // Leaves the results up long enough to pass through them all, unless another
         // refresh has begun since.
@@ -310,15 +271,14 @@ struct FeedListView<Trailing: View>: View {
     }
 
     // The header's status while a refresh runs and a moment after.
-    private func refreshStatus(split: (new: [FeedPost], seen: [FeedPost])?, loggedOut: [FeedSource],
-                               showsText: Bool) -> RefreshStatus? {
+    private func refreshStatus(split: (new: [FeedPost], seen: [FeedPost])?, loggedOut: [FeedSource]) -> RefreshStatus? {
         guard let refresh, !savedOnly else { return nil }
         let items = statusItems(finished: refresh.finished, split: split, loggedOut: loggedOut)
         guard !items.isEmpty else { return nil }
-        return RefreshStatus(items: items, finished: refresh.finished, showsSource: keys.count > 1, showsText: showsText)
+        return RefreshStatus(items: items, finished: refresh.finished)
     }
 
-    // Each feed's progress; once done, the All feed counts what's new from each.
+    // Each feed's progress; once done, Home counts what's new from each.
     private func statusItems(finished: Bool, split: (new: [FeedPost], seen: [FeedPost])?,
                              loggedOut: [FeedSource]) -> [RefreshStatus.Item] {
         keys.filter { !loggedOut.contains($0.source) }.map { key in
@@ -329,15 +289,17 @@ struct FeedListView<Trailing: View>: View {
             } else if state.error != nil {
                 phase = .failed
             } else {
-                phase = .done(new: finished ? split?.new.filter { $0.source == key.source }.count : nil)
+                phase = .done(new: finished ? split?.new.filter {
+                    $0.source == key.source && ($0.recommended == true) == key.isRecommendation
+                }.count : nil)
             }
-            return RefreshStatus.Item(source: key.source, phase: phase)
+            return RefreshStatus.Item(key: key, phase: phase)
         }
     }
 
     private func postRow(_ post: FeedPost) -> some View {
         let isSaved = store.isSaved(post)
-        return PostRow(post: post, showsSource: showsSource, showsDate: !savedOnly, layout: layout(for: post), saved: isSaved,
+        return PostRow(post: post, showsDate: !savedOnly, layout: layout(for: post), saved: isSaved,
                        playing: store.playingVideo?.id == post.id,
                        onMediaTap: { redditMedia = MediaSelection(media: $0, title: post.title) })
             .contentShape(RoundedRectangle(cornerRadius: PostRow.cornerRadius))
@@ -354,7 +316,7 @@ struct FeedListView<Trailing: View>: View {
             // Keep the alternate open action first so a full swipe still opens it.
             .swipeActions(edge: .leading, allowsFullSwipe: true) {
                 alternateActions(for: post)
-                if keys.contains(.youtubeHome), store.canMarkNotInterested(post) {
+                if !savedOnly, post.recommended == true, store.canMarkNotInterested(post) {
                     Button {
                         Task { await store.markNotInterested(post) }
                     } label: {
@@ -407,7 +369,7 @@ struct FeedListView<Trailing: View>: View {
     // On YouTube's recommendations, following the video's channel, or no longer following it.
     @ViewBuilder
     private func subscribeButton(for post: FeedPost) -> some View {
-        if keys.contains(.youtubeHome), post.source == .youtube, let channel = post.channelId {
+        if !savedOnly, post.recommended == true, post.source == .youtube, let channel = post.channelId {
             let subscribed = store.isSubscribed(post)
             Button {
                 Task { await store.toggleSubscribed(post) }
@@ -504,50 +466,6 @@ struct FeedListView<Trailing: View>: View {
     }
 }
 
-extension FeedListView where Trailing == EmptyView {
-    init(title: String, tab: AppTab, keys: [FeedKey], showsSource: Bool = false) {
-        self.init(title: title, tab: tab, keys: keys, showsSource: showsSource, savedOnly: false) { EmptyView() }
-    }
-}
-
-private struct ScrollPosition: Equatable {
-    var offset: CGFloat
-    var maxOffset: CGFloat
-    var insetTop: CGFloat
-}
-
-extension View {
-    // Sets `hidden` while scrolling down and clears it when scrolling up or reaching
-    // the top. Needs iOS 18 scroll geometry; earlier versions keep the header.
-    @ViewBuilder
-    func hidesHeaderOnScroll(_ hidden: Binding<Bool>) -> some View {
-        if #available(iOS 18, *) {
-            onScrollGeometryChange(for: ScrollPosition.self) { geometry in
-                ScrollPosition(offset: geometry.contentOffset.y + geometry.contentInsets.top,
-                               maxOffset: geometry.contentSize.height - geometry.containerSize.height
-                                   + geometry.contentInsets.top + geometry.contentInsets.bottom,
-                               insetTop: geometry.contentInsets.top)
-            } action: { old, new in
-                let delta = new.offset - old.offset
-                if new.insetTop != old.insetTop || new.maxOffset != old.maxOffset {
-                    // The header appeared or disappeared, or rows resized and the list moved
-                    // to keep its place; neither is the user scrolling.
-                } else if new.offset <= 0 {
-                    hidden.wrappedValue = false
-                } else if new.offset >= new.maxOffset {
-                    // Ignore the bounce at the bottom so it doesn't flicker the header.
-                } else if delta > 2 && new.offset > 60 {
-                    hidden.wrappedValue = true
-                } else if delta < -2 {
-                    hidden.wrappedValue = false
-                }
-            }
-        } else {
-            self
-        }
-    }
-}
-
 extension View {
     // Sets `distance` to how far the list is dragged past its top or end, and calls
     // `action` when let go past `threshold`. The list's own bounce gives the pull its
@@ -581,7 +499,7 @@ extension View {
     }
 }
 
-// Keep per-frame drag updates out of FeedListView, which merges and splits the All feed.
+// Keep per-frame drag updates out of FeedListView, which merges and splits Home.
 private struct FeedRefreshPull: ViewModifier {
     let enabled: Bool
     let action: () -> Void
@@ -863,14 +781,13 @@ struct SavedOnWebLink: View {
 
     var body: some View {
         Link(destination: Self.url) {
-            HStack(spacing: 3) {
-                Text("On the web")
-                Image(systemName: "arrow.up.right")
-                    .font(.caption2.weight(.bold))
-            }
-            .font(.subheadline.weight(.medium))
-            .foregroundStyle(.tint)
+            Image(systemName: "globe")
+                .font(.body.weight(.medium))
+                .frame(minWidth: 44, minHeight: 44)
+                .contentShape(Rectangle())
+                .foregroundStyle(.tint)
         }
+        .accessibilityLabel("Saved on the web")
         .accessibilityHint("Opens your saved posts at royal.tinyk.ing in Safari")
     }
 }
@@ -881,7 +798,7 @@ struct LoginCard: View {
     @EnvironmentObject private var store: FeedStore
     @State private var loggingIn: FeedSource?
     let sources: [FeedSource]
-    // Sources that are off, offered to turn on; only on the All feed before sources are chosen.
+    // Sources that are off, offered to turn on; only on Home before sources are chosen.
     var offered: [FeedSource] = []
     // The feeds the card is for.
     let keys: [FeedKey]
@@ -963,12 +880,11 @@ struct LoginCard: View {
 
 struct RefreshRun: Equatable {
     let id: Int
-    let isAll: Bool
     var finished = false
     var scrollToDivider = false
 }
 
-private enum AllFeedRow: Identifiable {
+private enum HomeFeedRow: Identifiable {
     enum ID: Hashable {
         case post(String)
         case divider
@@ -994,10 +910,9 @@ struct RefreshStatus: View {
         case failed
     }
 
-    struct Item: Identifiable {
-        let source: FeedSource
+    struct Item {
+        let key: FeedKey
         let phase: Phase
-        var id: FeedSource { source }
     }
 
     // Seconds each source stays up before the next scrolls in.
@@ -1006,9 +921,6 @@ struct RefreshStatus: View {
     // Never empty; the feed leaves the status out when no source is refreshing.
     let items: [Item]
     let finished: Bool
-    // Off where the title already names the only source.
-    var showsSource = true
-    var showsText = true
     @State private var index = 0
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -1016,14 +928,14 @@ struct RefreshStatus: View {
         let item = items[index % items.count]
         ZStack {
             line(item)
-                .id(item.source)
+                .id(item.key)
                 .transition(reduceMotion ? .opacity : .asymmetric(
                     insertion: .move(edge: .bottom).combined(with: .opacity),
                     removal: .move(edge: .top).combined(with: .opacity)))
         }
         .clipped()
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel(items.map { "\($0.source.title) \(detail($0.phase))" }.joined(separator: ", "))
+        .accessibilityLabel(items.map { "\($0.key.title) \(detail($0.phase))" }.joined(separator: ", "))
         // Starts over with the first source when the results come in.
         .task(id: finished) {
             index = 0
@@ -1038,14 +950,12 @@ struct RefreshStatus: View {
 
     private func line(_ item: Item) -> some View {
         HStack(spacing: 4) {
+            Image(systemName: item.key.isRecommendation ? "sparkles" : item.key.source.symbolName)
+                .foregroundStyle(.secondary)
             icon(item.phase)
                 .frame(width: 14)
-            if showsText {
-                if showsSource {
-                    Text(item.source.title)
-                        .fontWeight(.medium)
-                }
-                Text(detail(item.phase))
+            if case .done(let new?) = item.phase {
+                Text(new.formatted())
                     .foregroundStyle(.secondary)
             }
         }
@@ -1130,8 +1040,7 @@ struct PullIndicator: View {
             .scaleEffect(scale, anchor: isTop ? .top : .center)
             if !isTop { caption }
         }
-        // Clears the floating tab bar, which the list runs under; at the top, just the header.
-        .padding(isTop ? .top : .bottom, isTop ? 8 : 44)
+        .padding(isTop ? .top : .bottom, 8)
         .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { laidOutHeight = $0 }
         .opacity(Double(progress))
         // Comes in with the gap the pull opens, rather than ahead of it.
@@ -1153,7 +1062,7 @@ struct PullIndicator: View {
     }
 }
 
-// Marks where the All feed's posts from the previous refresh begin.
+// Marks where Home's posts from the previous refresh begin.
 struct RefreshDivider: View {
     let prefix: String
     let date: Date
@@ -1203,7 +1112,6 @@ struct RefreshDivider: View {
 
 struct PostRow: View {
     let post: FeedPost
-    var showsSource = false
     var showsDate = true
     var layout = FeedLayout.list
     var saved = false
@@ -1226,18 +1134,15 @@ struct PostRow: View {
                     .padding(Self.inset)
             }
         }
-        .feedTextSize(textSize)
         .frame(maxWidth: .infinity, alignment: .leading)
         .overlay(alignment: .bottomTrailing) {
-            // A list thumbnail shows the heart on itself instead.
-            if saved && !heartOnThumbnail {
-                Image(systemName: "heart.fill")
+            if !badgesOnThumbnail {
+                badges
                     .font(.caption)
-                    .foregroundStyle(.pink)
                     .padding(Self.inset)
-                    .accessibilityLabel("Saved")
             }
         }
+        .feedTextSize(textSize)
         .background(Color(.secondarySystemGroupedBackground))
         .clipShape(RoundedRectangle(cornerRadius: Self.cornerRadius))
         .overlay {
@@ -1277,14 +1182,12 @@ struct PostRow: View {
                     .frame(width: 96, height: 54)
                     .clipShape(RoundedRectangle(cornerRadius: 6))
                     .overlay(alignment: .bottomTrailing) {
-                        if saved {
-                            Image(systemName: "heart.fill")
+                        if saved || post.recommended == true {
+                            badges
                                 .font(.caption2)
-                                .foregroundStyle(.pink)
                                 .padding(4)
-                                .background(.regularMaterial, in: Circle())
+                                .background(.regularMaterial, in: Capsule())
                                 .padding(4)
-                                .accessibilityLabel("Saved")
                         }
                     }
                 }
@@ -1292,10 +1195,25 @@ struct PostRow: View {
         }
     }
 
-    // Saving leaves the row's size alone, so the list doesn't jump: the heart goes on a list
-    // thumbnail, or in the corner, where the meta line always leaves room for it.
-    private var heartOnThumbnail: Bool {
+    // Leave room for the badges so saving a post doesn't change its height.
+    private var badgesOnThumbnail: Bool {
         layout != .cards && (thumbnail != nil || redditMedia?.isVideo == true)
+    }
+
+    private var badges: some View {
+        HStack(spacing: 4) {
+            if post.recommended == true {
+                Image(systemName: "sparkles")
+                    .foregroundStyle(Color.royalAccent)
+                    .accessibilityLabel("Recommended")
+            }
+            if saved {
+                Image(systemName: "heart.fill")
+                    .foregroundStyle(.pink)
+                    .accessibilityLabel("Saved")
+            }
+        }
+        .allowsHitTesting(false)
     }
 
     // A large image across the top of the tile with the text below.
@@ -1384,16 +1302,22 @@ struct PostRow: View {
                 if playing {
                     Image(systemName: "speaker.wave.2.fill")
                         .foregroundStyle(.tint)
-                } else if showsSource {
+                } else {
                     Image(systemName: post.source.symbolName)
                         .accessibilityLabel(post.source.title)
                         .foregroundStyle(color)
                 }
                 Text(meta)
                     .foregroundStyle(.secondary)
+                if !badgesOnThumbnail {
+                    Spacer(minLength: 0)
+                    HStack(spacing: 4) {
+                        if post.recommended == true { Image(systemName: "sparkles") }
+                        Image(systemName: "heart.fill")
+                    }
+                    .hidden()
+                }
             }
-            // Keeps the meta line clear of the heart in the corner, saved or not.
-            .padding(.trailing, heartOnThumbnail ? 0 : 18)
             .font(.caption)
         }
     }
@@ -1517,9 +1441,9 @@ struct CachedImage<Content: View>: View {
     }
 }
 
-// The All feed with every source turned off: a way to Settings to turn some on.
+// Home with every source turned off: a way to Settings to turn some on.
 struct NoSourcesCard: View {
-    @EnvironmentObject private var store: FeedStore
+    let openSettings: () -> Void
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
@@ -1528,9 +1452,7 @@ struct NoSourcesCard: View {
             Text("Turn on Reddit, RSS or YouTube in Settings to fill your feed.")
                 .font(.subheadline)
                 .foregroundStyle(.secondary)
-            Button {
-                store.selectedTab = .settings
-            } label: {
+            Button(action: openSettings) {
                 HStack {
                     Image(systemName: "gearshape")
                     Text("Open Settings")

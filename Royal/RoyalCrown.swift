@@ -10,29 +10,6 @@ extension FeedSource {
     }
 }
 
-// Tab bar icons the system tab bar can't make from a plain SF Symbol name.
-@MainActor
-enum TabIcons {
-    // The app icon's crown as a template image, so the tab bar tints it like the other
-    // tabs: the app's gold when selected. Drawn larger than the other icons so it
-    // stands out, though not so wide that it crowds Reddit and YouTube.
-    static let crown: UIImage = {
-        let width: CGFloat = 38
-        let renderer = ImageRenderer(content: RoyalCrown()
-            .fill(.black)
-            .frame(width: width, height: width / RoyalCrown.aspectRatio))
-        renderer.scale = 3
-        return (renderer.uiImage ?? UIImage()).withRenderingMode(.alwaysTemplate)
-    }()
-
-    // Stands in for a turned-off source's icon, keeping the tabs' spacing and order.
-    static let dot: UIImage = {
-        let renderer = ImageRenderer(content: Circle().fill(.black).frame(width: 7, height: 7))
-        renderer.scale = 3
-        return (renderer.uiImage ?? UIImage()).withRenderingMode(.alwaysTemplate)
-    }()
-}
-
 // The crown from the app icon: two side points and a diamond center over a separate
 // band. Traced on the icon's 1024×1024 grid and scaled from its bounds to fit.
 struct RoyalCrown: Shape {
@@ -69,8 +46,7 @@ struct RoyalCrown: Shape {
 }
 
 extension Color {
-    // The app's tint: royal gold, darkened in light mode so buttons, text and the
-    // selected tab icon stay readable on white.
+    // Royal gold, darkened in light mode to stay readable on white.
     static let royalAccent = Color(UIColor { traits in
         traits.userInterfaceStyle == .dark
             ? UIColor(red: 0.85, green: 0.65, blue: 0.13, alpha: 1)
