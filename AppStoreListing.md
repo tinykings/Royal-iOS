@@ -11,7 +11,7 @@ Articles, discussions & videos
 ## Version details
 
 ### Promotional text
-See what’s new since your last refresh. Bring your favorite feeds together and save posts for a quiet moment.
+See what’s new since your last refresh. Bring your favorite web feeds together and save posts for later.
 
 ### Keywords
 news,blogs,communities,subscriptions,bookmarks,reading,headlines,channels,opml
@@ -20,9 +20,8 @@ news,blogs,communities,subscriptions,bookmarks,reading,headlines,channels,opml
 Royal brings articles, community discussions and videos into a single feed. Pull down to refresh and see what’s new above the previous refresh marker.
 
 Make the feed yours
-• Add a publication by entering its website or feed address.
+• Add a publication by entering its website or the address of its web feed.
 • Import your feed list from another reader using OPML.
-• Include recommendations from Reddit and YouTube in Home.
 • Switch between cards and compact lists.
 
 Pick up where you left off
@@ -30,13 +29,13 @@ Pick up where you left off
 • Sync saved posts through your private iCloud database.
 • Watch a video while you keep browsing.
 
-Royal is a free, open-source reader. Public feeds work without an account. Personalized feeds require sign-in with the relevant service. Third-party sites and video players may show ads.
+Royal is a free, open-source reader. Public web feeds work without an account. Personalized feeds require sign-in with the relevant service. Third-party sites and video players may show ads.
 
 ## Before submitting
 
 1. In App Store Connect, update App Information and the version fields above for each localization. Check the name is available. Remove third-party branding from any custom product pages, previews and captions too.
 2. Upload a new build with a unique build number higher than 32 and any later uploads. Check Home and Saved, text wrapping and Settings on iPhone and in iPhone compatibility mode on iPad. The reviewer used an 11-inch iPad Air.
-3. Capture the actual app on the required device sizes with original or licensed material. For a simple setup, use RSS feeds you control on a test device. Refresh once, publish another item and refresh again. Save a few items. Avoid third-party logos, publisher art, account names, video frames and real personal information.
+3. Capture the actual app on the required device sizes with original or licensed material. For a simple setup, use web feeds you control on a test device. Refresh once, publish another item and refresh again. Save a few items. Avoid third-party logos, publisher art, account names, video frames and real personal information.
 4. Replace existing screenshots and previews. Suggested sequence and optional captions follow.
    - Home feed with the previous refresh divider — “See what’s new”
    - Compact article list — “Scan more stories”
