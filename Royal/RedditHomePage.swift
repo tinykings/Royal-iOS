@@ -39,6 +39,21 @@ final class RedditHomePage: NSObject, WKNavigationDelegate {
         }
     }
 
+    // Keep the same page: a fresh For You load can show a different set of posts.
+    func showFewerPosts(like post: FeedPost) async throws {
+        let result = try await webView.callAsyncJavaScript(script + """
+            return await Royal.showFewerRedditPosts(document, postID);
+            """, arguments: ["postID": post.id], in: nil, contentWorld: .defaultClient)
+        switch result as? String {
+        case "applied":
+            return
+        case "unavailable":
+            throw FeedError.failed("Reddit didn’t offer Show Fewer for this post. Refresh Home and try again.")
+        default:
+            throw FeedError.failed("Reddit didn’t confirm your feedback. Refresh Home and try again.")
+        }
+    }
+
     private func load(_ url: URL) {
         webView.load(URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData))
     }

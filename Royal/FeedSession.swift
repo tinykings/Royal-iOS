@@ -157,7 +157,7 @@ final class FeedSession: NSObject, WKNavigationDelegate, WKScriptMessageHandlerW
               return res;
             };
             \(body)
-            return { fetchReddit, redditForYouURL, parseRedditHome, fetchSubscribedSubreddits,
+            return { fetchReddit, redditForYouURL, parseRedditHome, showFewerRedditPosts, fetchSubscribedSubreddits,
                      fetchYouTube, NotLoggedInError };
             })();
 
@@ -437,7 +437,7 @@ final class FeedSession: NSObject, WKNavigationDelegate, WKScriptMessageHandlerW
         }
         let response = try? JSONDecoder().decode(Response.self, from: Data(body.utf8))
         guard response?.feedbackResponses?.first?.isProcessed == true else {
-            throw FeedError.failed("YouTube didn't confirm your feedback. Refresh Recommended and try again.")
+            throw FeedError.failed("YouTube didn't confirm your feedback. Refresh Home and try again.")
         }
     }
 
@@ -497,6 +497,7 @@ final class FeedSession: NSObject, WKNavigationDelegate, WKScriptMessageHandlerW
     struct Page {
         let posts: [FeedPost]
         var notInterestedTokens: [String: String] = [:]
+        var redditHome: RedditHomePage? = nil
     }
 
     // NSFW posts and subreddits are always left out.
@@ -518,8 +519,9 @@ final class FeedSession: NSObject, WKNavigationDelegate, WKScriptMessageHandlerW
             // For You mixes followed communities with recommendations. Home already has
             // a feed of followed communities, so only bring in the other posts here.
             let followed = Set(try await subreddits().map { "r/" + $0.lowercased() })
-            let posts = try await RedditHomePage().posts(script: sourcesScript, limit: limit)
-            return Page(posts: posts.filter { !followed.contains($0.label.lowercased()) })
+            let home = RedditHomePage()
+            let posts = try await home.posts(script: sourcesScript, limit: limit)
+            return Page(posts: posts.filter { !followed.contains($0.label.lowercased()) }, redditHome: home)
         }
         var arguments: [String: Any] = ["source": key.source.rawValue, "limit": limit,
                                         "nsfw": Self.showsNSFW]

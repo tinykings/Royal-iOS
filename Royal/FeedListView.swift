@@ -131,6 +131,13 @@ struct FeedListView: View {
                 } message: {
                     Text(store.notInterestedError ?? "")
                 }
+                .alert("Couldn't send Reddit feedback", isPresented: Binding(
+                    get: { store.redditFeedbackError != nil },
+                    set: { if !$0 { store.redditFeedbackError = nil } })) {
+                    Button("OK", role: .cancel) {}
+                } message: {
+                    Text(store.redditFeedbackError ?? "")
+                }
                 .navigationBarTitleDisplayMode(.inline)
                 .toolbar {
                     PlainToolbarItem(placement: .principal) {
@@ -261,21 +268,37 @@ struct FeedListView: View {
             // Keep the alternate open action first so a full swipe still opens it.
             .swipeActions(edge: .leading, allowsFullSwipe: true) {
                 alternateActions(for: post)
-                if !savedOnly, post.recommended == true, store.canMarkNotInterested(post) {
-                    Button {
-                        Task { await store.markNotInterested(post) }
-                    } label: {
-                        Label("Not Interested", systemImage: "hand.thumbsdown")
-                    }
-                    .tint(.gray)
-                    .disabled(store.markingNotInterested.contains(post.id))
-                }
+                recommendationFeedback(for: post)
             }
             .contextMenu {
                 saveButton(for: post, isSaved: isSaved)
                 subscribeButton(for: post)
                 alternateActions(for: post)
+                if post.source == .reddit { recommendationFeedback(for: post) }
             }
+    }
+
+    @ViewBuilder
+    private func recommendationFeedback(for post: FeedPost) -> some View {
+        if !savedOnly, post.recommended == true {
+            if post.source == .reddit {
+                Button {
+                    Task { await store.showFewerRedditPosts(like: post) }
+                } label: {
+                    Label("Show Fewer", systemImage: "hand.thumbsdown")
+                }
+                .tint(.gray)
+                .disabled(store.sendingRedditFeedback)
+            } else if store.canMarkNotInterested(post) {
+                Button {
+                    Task { await store.markNotInterested(post) }
+                } label: {
+                    Label("Not Interested", systemImage: "hand.thumbsdown")
+                }
+                .tint(.gray)
+                .disabled(store.markingNotInterested.contains(post.id))
+            }
+        }
     }
 
     private func saveButton(for post: FeedPost, isSaved: Bool) -> some View {

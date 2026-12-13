@@ -31,6 +31,7 @@ struct FeedState {
     var posts: [FeedPost] = []
     // Session-specific YouTube commands, kept with Recommended and out of saved posts.
     var notInterestedTokens: [String: String] = [:]
+    var redditHome: RedditHomePage?
     var error: String?
     var loading = false
     var loaded = false
@@ -166,6 +167,31 @@ final class FeedStore: ObservableObject {
         }
     }
 
+    @Published private(set) var sendingRedditFeedback = false
+    @Published var redditFeedbackError: String?
+    private var dismissedRedditCommunities: Set<String> = []
+
+    func showFewerRedditPosts(like post: FeedPost) async {
+        let feed = state(.redditHome)
+        guard !sendingRedditFeedback, post.source == .reddit, post.recommended == true,
+              feed.posts.contains(where: { $0.id == post.id }), let home = feed.redditHome else { return }
+        sendingRedditFeedback = true
+        let accountVersion = redditAccountVersion
+        defer { sendingRedditFeedback = false }
+        do {
+            try await home.showFewerPosts(like: post)
+            guard accountVersion == redditAccountVersion else { return }
+            let community = post.label.lowercased()
+            dismissedRedditCommunities.insert(community)
+            var current = state(.redditHome)
+            current.posts.removeAll { $0.label.lowercased() == community }
+            feeds[.redditHome] = current
+        } catch {
+            guard accountVersion == redditAccountVersion else { return }
+            redditFeedbackError = error.localizedDescription
+        }
+    }
+
     // Whether the account follows the video's channel, as far as the app knows: changed here,
     // or with a video in the subscriptions feed.
     func isSubscribed(_ post: FeedPost) -> Bool {
@@ -250,17 +276,21 @@ final class FeedStore: ObservableObject {
                 let known = Set(state.posts.map(\.id))
                 posts = posts.filter { !known.contains($0.id) } + posts.filter { known.contains($0.id) }
             }
+            if key == .redditHome {
+                posts.removeAll { dismissedRedditCommunities.contains($0.label.lowercased()) }
+            }
             if key.isRecommendation {
                 for index in posts.indices { posts[index].recommended = true }
             }
-            feeds[key] = FeedState(posts: posts, notInterestedTokens: notInterestedTokens, loaded: true, loadedAt: Date())
+            feeds[key] = FeedState(posts: posts, notInterestedTokens: notInterestedTokens,
+                                   redditHome: page.redditHome, loaded: true, loadedAt: Date())
         } catch {
             // Keep earlier posts visible when a refresh fails.
             guard key != .youtubeHome || accountVersion == recommendationAccountVersion else { return }
             guard key.source != .reddit || redditVersion == redditAccountVersion else { return }
             let current = self.state(key)
             feeds[key] = FeedState(posts: current.posts, notInterestedTokens: current.notInterestedTokens,
-                                   error: error.localizedDescription, loaded: true, loadedAt: current.loadedAt)
+                                   redditHome: current.redditHome, error: error.localizedDescription, loaded: true, loadedAt: current.loadedAt)
         }
         loggedIn[key.source] = await session.isLoggedIn(key.source)
     }
@@ -502,7 +532,12 @@ final class FeedStore: ObservableObject {
 
     // Clears the source's login and drops its loaded posts.
     func logOut(_ source: FeedSource) async {
-        if source == .reddit { redditAccountVersion &+= 1 }
+        if source == .reddit {
+            redditAccountVersion &+= 1
+            dismissedRedditCommunities.removeAll()
+            redditFeedbackError = nil
+            feeds[.redditHome] = FeedState()
+        }
         if source == .youtube {
             recommendationAccountVersion &+= 1
             dismissedRecommendations.removeAll()

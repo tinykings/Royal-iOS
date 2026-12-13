@@ -182,6 +182,60 @@ export function parseRedditHome(document, limit) {
   return posts;
 }
 
+// Use the exact feedback item on the rendered post. Reddit owns the account request.
+export async function showFewerRedditPosts(document, postID, wait = (ms) => new Promise(resolve => setTimeout(resolve, ms))) {
+  const post = Array.from(document.querySelectorAll("shreddit-post")).find(
+    card => (card.id || card.getAttribute("post-id")) === postID
+  );
+  const menu = post?.querySelector("shreddit-post-overflow-menu");
+  if (!menu) return "unavailable";
+
+  const menuButton = 'button[slot="trigger"], button[aria-label="Open user actions"], button[aria-haspopup]';
+  const feedbackItem = "#post-overflow-showFewer";
+  const visible = element => element.getClientRects().length > 0;
+  // Mobile Reddit adds the menu to a shared bottom sheet outside the post.
+  const existingItems = new Set(document.querySelectorAll(feedbackItem));
+  const dropdown = menu.querySelector("faceplate-dropdown-menu");
+  const trigger = menu.querySelector(menuButton) ?? menu.shadowRoot?.querySelector(menuButton)
+    ?? dropdown?.shadowRoot?.querySelector(menuButton);
+  if (!trigger) return "unavailable";
+  trigger.click();
+
+  const control = '[role="menuitem"], button, a';
+  const clickable = item => item.matches(control) ? item : item.querySelector(control) ?? item;
+  const findAction = root => {
+    const item = root?.querySelector(feedbackItem);
+    if (item) return clickable(item);
+    return Array.from(root?.querySelectorAll(control) ?? []).find(element =>
+      element.textContent.replace(/\s+/g, " ").trim().toLowerCase() === "show fewer posts like this"
+    );
+  };
+
+  for (let attempt = 0; attempt < 24; attempt++) {
+    const localAction = [menu, menu.shadowRoot, dropdown, dropdown?.shadowRoot]
+      .map(findAction).find(Boolean);
+    const newItems = Array.from(document.querySelectorAll(feedbackItem)).filter(item => !existingItems.has(item));
+    const action = localAction ?? (newItems.length === 1 ? clickable(newItems[0]) : null);
+    if (action) {
+      const noticeSelector = 'faceplate-alert, faceplate-toast, [role="status"]';
+      const notices = () => Array.from(document.querySelectorAll(noticeSelector))
+        .map(node => node.textContent + (node.shadowRoot?.textContent ?? ""));
+      const existing = new Set(notices());
+      const wasVisible = visible(post);
+      action.click();
+      for (let check = 0; check < 24; check++) {
+        if (!post.isConnected || (wasVisible && !visible(post)) || notices().some(text =>
+          !existing.has(text) && /(?:won['’]t be recommended|show you fewer posts)/i.test(text)
+        )) return "applied";
+        await wait(250);
+      }
+      return "unconfirmed";
+    }
+    await wait(250);
+  }
+  return "unavailable";
+}
+
 // The followed subreddits, A to Z. Followed people are left out, and NSFW subreddits unless
 // `nsfw` is set.
 export async function fetchSubscribedSubreddits({ nsfw = false } = {}) {
