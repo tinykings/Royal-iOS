@@ -31,32 +31,6 @@ enum TabIcons {
         renderer.scale = 3
         return (renderer.uiImage ?? UIImage()).withRenderingMode(.alwaysTemplate)
     }()
-
-    // Tabs get equal slots, so the narrow end icons sit farther from their neighbors
-    // than the wide crown does. The end icons are drawn this far off center toward
-    // the middle to even out the gaps.
-    private static let endNudge: CGFloat = 6
-
-    // Nudge the newspaper toward the crown to mirror the Settings gear.
-    static let rss: UIImage = {
-        let renderer = ImageRenderer(content: Image(systemName: FeedSource.rss.symbolName)
-            .font(.system(size: 23))
-            .padding(.leading, endNudge * 2)
-            .foregroundStyle(.black))
-        renderer.scale = 3
-        return (renderer.uiImage ?? UIImage()).withRenderingMode(.alwaysTemplate)
-    }()
-
-    // The Settings gear, drawn here rather than as a plain symbol so it can be
-    // nudged left.
-    static let settings: UIImage = {
-        let renderer = ImageRenderer(content: Image(systemName: "gearshape")
-            .font(.system(size: 23))
-            .padding(.trailing, endNudge * 2)
-            .foregroundStyle(.black))
-        renderer.scale = 3
-        return (renderer.uiImage ?? UIImage()).withRenderingMode(.alwaysTemplate)
-    }()
 }
 
 // The crown from the app icon: two side points and a diamond center over a separate

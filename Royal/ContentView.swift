@@ -20,7 +20,7 @@ struct ContentView: View {
             // Hidden rather than removed so each tab keeps its scroll position.
             // All opens first. Tabs are icons only; labels are for VoiceOver.
             TabView(selection: $store.selectedTab) {
-                sourceTab(.rss, icon: Image(uiImage: TabIcons.rss)) { RSSFeedView() }
+                sourceTab(.rss, icon: Image(systemName: FeedSource.rss.symbolName)) { RSSFeedView() }
                     .tag(AppTab.rss)
                 sourceTab(.reddit, icon: Image(systemName: FeedSource.reddit.symbolName)) { RedditFeedView() }
                     .tag(AppTab.reddit)
@@ -33,7 +33,7 @@ struct ContentView: View {
                 sourceTab(.youtube, icon: Image(systemName: FeedSource.youtube.symbolName)) { YouTubeFeedView() }
                     .tag(AppTab.youtube)
                 SettingsView()
-                    .tabItem { Image(uiImage: TabIcons.settings).accessibilityLabel("Settings") }
+                    .tabItem { Image(systemName: "gearshape").accessibilityLabel("Settings") }
                     .tag(AppTab.settings)
             }
             // After visiting Settings (possibly to log in), check the logins; feeds load
