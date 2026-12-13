@@ -10,6 +10,7 @@ struct FeedListView: View {
     @State private var savedOnly = false
     @State private var showingSettings = false
     @State private var refresh: RefreshRun?
+    @State private var homeIsAtTop = true
     @State private var rowsBeforeRefresh: [HomeFeedRow]?
     @AppStorage(Preference.feedLayout) private var feedLayout = FeedLayout.cards
     let keys: [FeedKey]
@@ -31,6 +32,11 @@ struct FeedListView: View {
                     // Where switching between Home and Saved scrolls to.
                     Color.clear
                         .frame(height: 0)
+                        .onGeometryChange(for: Bool.self) { geometry in
+                            geometry.frame(in: .scrollView).maxY >= -1
+                        } action: { isAtTop in
+                            homeIsAtTop = isAtTop
+                        }
                         .id(Self.topID)
                         .listRowInsets(EdgeInsets())
                         .listRowSeparator(.hidden)
@@ -95,6 +101,7 @@ struct FeedListView: View {
                                 postRow(post)
                             case .divider(let date):
                                 RefreshDivider(prefix: "Previous refresh", date: date)
+                                    .id(HomeFeedRow.ID.divider)
                             }
                         }
                     } else {
@@ -117,6 +124,10 @@ struct FeedListView: View {
                     proxy.scrollTo(Self.topID, anchor: .top)
                 }
                 .onChange(of: keys) { rowsBeforeRefresh = nil }
+                .onChange(of: refresh?.finished) { _, finished in
+                    guard finished == true, showingHome, refresh?.scrollToDivider == true else { return }
+                    proxy.scrollTo(HomeFeedRow.ID.divider, anchor: .top)
+                }
                 .alert("Couldn't change subscription", isPresented: Binding(
                     get: { store.subscribeError != nil },
                     set: { if !$0 { store.subscribeError = nil } })) {
@@ -203,6 +214,9 @@ struct FeedListView: View {
         // Keep the rows in place until the new-post split is recalculated.
         rowsBeforeRefresh = homeRows(store.shownSplit(run.keys))
         await store.load(run.keys, force: true)
+        // Leave new posts above the reader unless they scrolled away during the refresh.
+        refresh?.scrollToDivider = homeIsAtTop && rowsBeforeRefresh?.isEmpty == false
+            && homeRows(store.shownSplit(run.keys)).contains { $0.id == .divider }
         rowsBeforeRefresh = nil
         refresh?.finished = true
         Task {
@@ -677,6 +691,7 @@ private struct RefreshRun {
     let id = UUID()
     let keys: [FeedKey]
     var finished = false
+    var scrollToDivider = false
 }
 
 private enum HomeFeedRow: Identifiable {
