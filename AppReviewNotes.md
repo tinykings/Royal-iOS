@@ -26,7 +26,7 @@ Royal is an independent reader unaffiliated with Reddit or YouTube. The newspape
   This account subscribes to several channels, so videos appear in Home.
 - Swipe left or long-press to save. Open Saved at the top of the app. Pull down in Home to refresh and see each source’s progress.
 
-ACCOUNTS: Royal has no accounts or backend. Sign in through Reddit and Google webpages. The service’s Log Out button in Settings clears its session. Account creation and deletion are handled by each service.
+ACCOUNTS: Royal has no accounts or backend. Sign in through Reddit and Google webpages. Open the service’s login row in Settings while signed in, then tap Log Out to clear its session. Account creation and deletion are handled by each service.
 
 USER-GENERATED CONTENT: Royal displays third-party posts. Users can report or block content on the original sites. Royal excludes posts marked NSFW.
 

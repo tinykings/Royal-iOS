@@ -5,7 +5,6 @@ struct SettingsView: View {
     @EnvironmentObject private var store: FeedStore
     @Environment(\.dismiss) private var dismiss
     @State private var diagnostics = ""
-    @State private var confirmingLogOut: FeedSource?
     @AppStorage(Preference.feedLayout) private var feedLayout = FeedLayout.cards
 
     var body: some View {
@@ -30,13 +29,6 @@ struct SettingsView: View {
                 } footer: {
                     Text("Royal switches to List during video playback. Recommendations come from Reddit and YouTube.")
                 }
-                if !signedInSources.isEmpty {
-                    Section {
-                        ForEach(signedInSources) { source in
-                            Button("Log Out of \(source.title)", role: .destructive) { confirmingLogOut = source }
-                        }
-                    }
-                }
                 SyncSection(sync: store.savedSync)
                 #if DEBUG
                 Section("Diagnostics") {
@@ -46,8 +38,6 @@ struct SettingsView: View {
                             diagnostics = await store.diagnostics()
                         }
                     }
-                    cookieExpirations(.youtube)
-                    cookieExpirations(.reddit)
                     if !diagnostics.isEmpty {
                         Text(diagnostics)
                             .font(.caption2.monospaced())
@@ -84,32 +74,28 @@ struct SettingsView: View {
             }
             // Runs again when returning from a login page.
             .onAppear { Task { await store.refreshLoginStatus() } }
-            .confirmationDialog(confirmingLogOut.map { "Log out of \($0.title)?" } ?? "",
-                                isPresented: Binding { confirmingLogOut != nil } set: { if !$0 { confirmingLogOut = nil } },
-                                titleVisibility: .visible, presenting: confirmingLogOut) { source in
-                Button("Log Out", role: .destructive) {
-                    Task { await store.logOut(source) }
+            .navigationDestination(for: AccountDestination.self) { destination in
+                switch destination {
+                case .account(let source):
+                    SourceAccountView(source: source)
+                case .login(let source):
+                    if let url = source.loginURL {
+                        LoginPage(title: source.title, url: url)
+                    }
                 }
-            } message: { source in
-                Text(source == .youtube
-                     ? "Your \(source.title) feed will be empty until you log in again. This also signs out of Google in the app."
-                     : "Your \(source.title) feed will be empty until you log in again.")
             }
         }
     }
 
-    private var signedInSources: [FeedSource] {
-        [.reddit, .youtube].filter { store.loggedIn[$0] == true }
+    private enum AccountDestination: Hashable {
+        case account(FeedSource)
+        case login(FeedSource)
     }
 
-    @ViewBuilder
     private func loginLink(_ source: FeedSource) -> some View {
-        if let url = source.loginURL {
-            NavigationLink {
-                LoginPage(title: source.title, url: url)
-            } label: {
-                LabeledContent("\(source.title) Login", value: store.loggedIn[source] == true ? "Logged in" : "Not logged in")
-            }
+        let signedIn = store.loggedIn[source] == true
+        return NavigationLink(value: signedIn ? AccountDestination.account(source) : .login(source)) {
+            LabeledContent("\(source.title) Login", value: signedIn ? "Logged in" : "Not logged in")
         }
     }
 
@@ -120,29 +106,61 @@ struct SettingsView: View {
         let build = info?["CFBundleVersion"] as? String ?? "?"
         return "\(version) (\(build))"
     }
+}
 
-    // When each login cookie runs out, as set by the service and capped by WebKit.
-    // Shown under Diagnostics, so each row names its service.
-    @ViewBuilder
-    private func cookieExpirations(_ source: FeedSource) -> some View {
-        if store.loggedIn[source] == true {
-            ForEach(store.loginCookies[source] ?? []) { cookie in
-                LabeledContent {
-                    Text(expiration(cookie))
-                } label: {
-                    Text("\(source.title): \(cookie.kind)")
-                    Text(cookie.name)
-                        .font(.caption.monospaced())
+private struct SourceAccountView: View {
+    @EnvironmentObject private var store: FeedStore
+    @Environment(\.dismiss) private var dismiss
+    @State private var confirmingLogOut = false
+    @State private var loggingOut = false
+    let source: FeedSource
+
+    var body: some View {
+        let cookies = store.loginCookies[source] ?? []
+        List {
+            Section("Login Cookies") {
+                if cookies.isEmpty {
+                    Text("No cookie details available.")
+                        .foregroundStyle(.secondary)
                 }
-                .accessibilityElement(children: .ignore)
-                .accessibilityLabel("\(source.title): \(cookie.kind), \(expiration(cookie))")
+                ForEach(cookies) { cookie in
+                    LabeledContent {
+                        Text(expiration(cookie))
+                    } label: {
+                        Text(cookie.kind)
+                        Text(cookie.name)
+                            .font(.caption.monospaced())
+                    }
+                }
+            }
+            Section {
+                Button("Log Out", role: .destructive) { confirmingLogOut = true }
+                    .disabled(loggingOut)
+                    .confirmationDialog("Log out of \(source.title)?", isPresented: $confirmingLogOut,
+                                        titleVisibility: .visible) {
+                        Button("Log Out", role: .destructive) {
+                            loggingOut = true
+                            Task {
+                                await store.logOut(source)
+                                dismiss()
+                            }
+                        }
+                    } message: {
+                        Text(source == .youtube
+                             ? "Your YouTube feed will be empty until you log in again. This also signs out of Google in the app."
+                             : "Your Reddit feed will be empty until you log in again.")
+                    }
             }
         }
+        .navigationTitle("\(source.title) Account")
+        .navigationBarTitleDisplayMode(.inline)
+        .task { await store.refreshLoginStatus() }
     }
 
+    // WebKit may cap a cookie's lifetime below the expiration set by the service.
     private func expiration(_ cookie: LoginCookie) -> String {
         guard let expires = cookie.expires else { return "Until app closes" }
-        return expires > Date() ? "Expires \(expires.formatted(date: .abbreviated, time: .omitted))" : "Expired"
+        return expires > Date() ? "Expires \(expires.formatted(date: .abbreviated, time: .shortened))" : "Expired"
     }
 }
 
