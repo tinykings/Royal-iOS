@@ -220,21 +220,25 @@ struct FeedListView: View {
 
     private func statusItems(for run: RefreshRun, split: (new: [FeedPost], seen: [FeedPost])?,
                              loggedOut: [FeedSource]) -> [FeedRefreshStatus.Item] {
-        keys.filter { run.keys.contains($0) }.map { key in
-            let state = store.state(key)
+        let refreshedKeys = run.keys.filter { keys.contains($0) }
+        return FeedSource.allCases.compactMap { source in
+            let states = refreshedKeys.filter { $0.source == source }.map { store.state($0) }
+            guard !states.isEmpty else { return nil }
+
+            let newCount = run.finished ? split?.new.filter { $0.source == source }.count : nil
             let phase: FeedRefreshStatus.Phase
-            if loggedOut.contains(key.source) {
+            if loggedOut.contains(source) {
                 phase = .signedOut
-            } else if state.loading {
+            } else if states.contains(where: { $0.loading }) {
                 phase = .loading
-            } else if state.error != nil {
+            } else if states.allSatisfy({ $0.error != nil }) {
                 phase = .failed
+            } else if states.contains(where: { $0.error != nil }) {
+                phase = .partial(new: newCount)
             } else {
-                phase = .done(new: run.finished ? split?.new.filter {
-                    $0.source == key.source && ($0.recommended == true) == key.isRecommendation
-                }.count : nil)
+                phase = .done(new: newCount)
             }
-            return FeedRefreshStatus.Item(key: key, phase: phase)
+            return FeedRefreshStatus.Item(source: source, phase: phase)
         }
     }
 
@@ -714,14 +718,15 @@ private struct FeedRefreshStatus: View {
     enum Phase {
         case loading
         case done(new: Int?)
+        case partial(new: Int?)
         case failed
         case signedOut
     }
 
     struct Item: Identifiable {
-        let key: FeedKey
+        let source: FeedSource
         let phase: Phase
-        var id: FeedKey { key }
+        var id: FeedSource { source }
     }
 
     let items: [Item]
@@ -740,7 +745,7 @@ private struct FeedRefreshStatus: View {
                             .accessibilityHidden(true)
                     }
                 } label: {
-                    Label(item.key.title, systemImage: item.key.isRecommendation ? "sparkles" : item.key.source.symbolName)
+                    Label(item.source.title, systemImage: item.source.symbolName)
                 }
                 .font(.footnote)
             }
@@ -762,7 +767,7 @@ private struct FeedRefreshStatus: View {
         case .done:
             Image(systemName: "checkmark.circle.fill")
                 .foregroundStyle(.green)
-        case .failed:
+        case .failed, .partial:
             Image(systemName: "exclamationmark.triangle.fill")
                 .foregroundStyle(.orange)
         case .signedOut:
@@ -776,6 +781,8 @@ private struct FeedRefreshStatus: View {
         case .done(nil): "Updated"
         case .done(0): "Nothing new"
         case .done(let new?): "\(new) new"
+        case .partial(nil): "Partially refreshed"
+        case .partial(let new?): "\(new) new · Partial"
         case .failed: "Couldn't refresh"
         case .signedOut: "Signed out"
         }
