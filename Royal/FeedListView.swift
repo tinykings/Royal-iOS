@@ -41,12 +41,6 @@ struct FeedListView: View {
                         .listRowInsets(EdgeInsets())
                         .listRowSeparator(.hidden)
                         .listRowBackground(Color.clear)
-                    if showingHome, let refresh {
-                        let items = statusItems(for: refresh, split: split, loggedOut: loggedOut)
-                        if !items.isEmpty {
-                            FeedRefreshStatus(items: items, finished: refresh.finished)
-                        }
-                    }
                     ForEach(savedOnly ? [] : availableKeys, id: \.self) { key in
                         // Hide stale errors while the source retries.
                         let state = store.state(key)
@@ -120,6 +114,18 @@ struct FeedListView: View {
                 .modifier(FeedRefreshPull(enabled: showingHome && refresh?.finished != false) {
                     Task { await refreshHome() }
                 })
+                // Dismissing the summary must not change the height above the reading position.
+                .overlay(alignment: .bottom) {
+                    if showingHome, let refresh {
+                        let items = statusItems(for: refresh, split: split, loggedOut: loggedOut)
+                        if !items.isEmpty {
+                            FeedRefreshStatus(items: items, finished: refresh.finished)
+                                .padding(.horizontal, 16)
+                                .padding(.bottom, 8)
+                                .allowsHitTesting(false)
+                        }
+                    }
+                }
                 .onChange(of: savedOnly) {
                     proxy.scrollTo(Self.topID, anchor: .top)
                 }
@@ -751,9 +757,6 @@ private struct FeedRefreshStatus: View {
         .padding(12)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: PostRow.cornerRadius))
-        .listRowInsets(EdgeInsets(top: 5, leading: 16, bottom: 5, trailing: 16))
-        .listRowSeparator(.hidden)
-        .listRowBackground(Color.clear)
     }
 
     @ViewBuilder
