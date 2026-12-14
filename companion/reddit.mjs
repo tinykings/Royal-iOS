@@ -3,9 +3,10 @@
 import { parseRedditHome, redditForYouURL } from "../sources.js";
 
 async function home() {
+  const signal = AbortSignal.timeout(10000);
   let url = "https://www.reddit.com/";
   for (let attempt = 0; attempt < 2; attempt++) {
-    const response = await fetch(url, { credentials: "include", signal: AbortSignal.timeout(15000) });
+    const response = await fetch(url, { credentials: "include", headers: { Accept: "text/html" }, signal });
     const final = new URL(response.url);
     if (!response.ok || final.origin !== "https://www.reddit.com" || final.pathname.startsWith("/login")) break;
     const doc = new DOMParser().parseFromString(await response.text(), "text/html");

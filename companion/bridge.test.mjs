@@ -16,7 +16,7 @@ test("the unpacked ID matches Royal Saved and only the two optional hosts are re
     .slice(0, 32).replace(/./g, digit => String.fromCharCode(97 + parseInt(digit, 16)));
   assert.equal(id, COMPANION_ID);
   assert.deepEqual(manifest.optional_host_permissions, Object.values(providers).map(p => p.origin));
-  assert.deepEqual(manifest.permissions, ["offscreen"]);
+  assert.deepEqual(manifest.permissions, ["offscreen", "scripting"]);
   assert.equal(manifest.host_permissions, undefined);
   assert.deepEqual(manifest.externally_connectable.matches, ["https://royal.tinyk.ing/saved/*"]);
 });

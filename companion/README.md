@@ -46,12 +46,15 @@ the foreground. Also check that disabling the extension and reloading leaves Sav
 usable. The existing Pages workflow includes the new module under saved/shared/.
 Localhost is intentionally outside the extension's allowlist and Apple callback.
 
-Version 0.2.0 supports the **Include recommendations** setting from iPhone.
+Version 0.2.1 supports the **Include recommendations** setting from iPhone.
 Open an updated production iOS build once to publish the setting. Until then
 recommendations default to off. The website reads it on sync and applies it on
 refresh. The extension parses Reddit's server-rendered Home cards in an offscreen
-document and filters followed communities. If Reddit only sends a JavaScript
-shell, recommendations may be unavailable. Home history syncs across devices.
+document and filters followed communities. If that read fails or returns no cards,
+Companion opens Reddit Home in a temporary background tab and uses Chrome’s
+scripting permission to read the rendered cards. Leave the tab in the background
+so Companion can close it. Switching to it interrupts the read. Like opening
+Reddit normally, this can add entries to browser history. Home history syncs across devices.
 RSS subscriptions remain on iOS. Older YouTube pages may fail to
 load even when the first page works. Provider data formats can change.
 
@@ -59,7 +62,7 @@ load even when the first page works. Provider data formats can change.
 
 The extension bundles the repository's sources.js and post validator. Its worker
 accepts only status and fixed provider reads from the top-level Royal Saved page.
-It uses the browser's credentialed fetch, with no cookies API, content scripts,
+It uses the browser's credentialed fetch, with no cookies API, persistent content scripts,
 arbitrary URL requests, Apple token or persistent feed storage. The manifest's
 public key gives unpacked builds a stable ID. Recheck the ID before distributing
 a store build. Run `node --test` at the repository root for mocked checks.

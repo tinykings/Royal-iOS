@@ -1,23 +1,5 @@
 import { createBridge, trusted } from "./bridge.mjs";
-
-import { fetchSubscribedSubreddits, NotLoggedInError } from "../sources.js";
-
-async function redditRecommendations() {
-  const followed = await fetchSubscribedSubreddits({ nsfw: true });
-  if (!followed.length) throw new NotLoggedInError();
-  const names = new Set(followed.map(name => "r/" + name.toLowerCase()));
-  if (!(await chrome.runtime.getContexts({ contextTypes: ["OFFSCREEN_DOCUMENT"] })).length) {
-    await chrome.offscreen.createDocument({
-      url: "companion/reddit.html", reasons: ["DOM_PARSER"],
-      justification: "Read recommended posts from Reddit Home without running page scripts.",
-    });
-  }
-  try {
-    const posts = await chrome.runtime.sendMessage({ target: "reddit-parser" });
-    if (!Array.isArray(posts)) throw new Error("No Reddit Home cards");
-    return posts.filter(post => !names.has(post.label.toLowerCase()));
-  } finally { await chrome.offscreen.closeDocument(); }
-}
+import { redditRecommendations } from "./reddit-home.mjs";
 
 const handle = createBridge(chrome.permissions, undefined, undefined, redditRecommendations);
 chrome.runtime.onMessageExternal.addListener((message, sender, respond) => {

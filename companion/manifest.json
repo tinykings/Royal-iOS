@@ -1,11 +1,11 @@
 {
   "manifest_version": 3,
   "name": "Royal Companion",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "minimum_chrome_version": "120",
   "description": "Load Reddit and YouTube feeds in Royal Saved using this browser’s sign-ins.",
   "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAuEcN97pq1F6TOMWi6/Kd6UgUKcQwsRjXOGYKp/RbGNtKKuwf9TxfdVA2vdYswTDGuWd/qNBTDsh0riDDnzf5rS81IJZmheHJpkbFIQpwlWDuQvkSewh3u83QRqxKy8AV1sG7pP6t1s0BVNE+LLS542cuwP2atPg3oiBV79PLGPv6sSvvKsXbKYZusly+MvWo//xRH4QLMGkR1AfRdelFiVS1snTPwpZifSBAU0HfrKhS086FMj2vbyFD3i7L7n9qpO3G/iu1YvJV45zBVScMDk5wRkwRUQ66DxVVjRG8RQzXG2AEXVirOEp2hX44rcSdwrsDsSPotW8uO6iwW2Z3aQIDAQAB",
-  "permissions": ["offscreen"],
+  "permissions": ["offscreen", "scripting"],
   "optional_host_permissions": [
     "https://www.reddit.com/*",
     "https://www.youtube.com/*"
