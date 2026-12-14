@@ -1,0 +1,51 @@
+name: Royal Companion
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "companion/**"
+      - "sources.js"
+      - "saved/shared/feeds.mjs"
+      - "saved/shared/library.mjs"
+      - "saved/shared/style.css"
+      - ".github/workflows/companion.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Test
+        run: node --test
+      - name: Package Chrome extension
+        run: |
+          node companion/build.mjs
+          cd build/royal-companion
+          zip -qr ../royal-companion.zip manifest.json sources.js companion saved
+          unzip -t ../royal-companion.zip
+      - name: Publish companion prerelease
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          version=$(node -p "require('./companion/manifest.json').version")
+          short=${GITHUB_SHA:0:12}
+          tag="companion-$short"
+          if gh release view "$tag" --json assets --jq '.assets[].name' | grep -Fxq royal-companion.zip; then
+            echo "Already published $tag"
+            exit 0
+          fi
+          gh release create "$tag" build/royal-companion.zip \
+            --target "$GITHUB_SHA" --prerelease --latest=false \
+            --title "Royal Companion $version ($short)" \
+            --notes 'Download royal-companion.zip from Assets and extract it. In chrome://extensions enable Developer mode, click Load unpacked, and select the folder containing manifest.json. Open Royal Companion to enable and test each provider, then reload https://royal.tinyk.ing/saved/.'

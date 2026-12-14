@@ -5,7 +5,22 @@ This unpacked Manifest V3 extension adds Reddit Mix and YouTube Subscriptions to
 The Apple Account for saves and the provider accounts used for feeds are separate.
 Check which accounts are active before saving, especially on a shared computer.
 
-## Try the provider connection
+## Download from GitHub
+
+Open [Releases](https://github.com/tinykings/Royal-iOS/releases) on the computer
+running Chrome. Find the newest **Royal Companion** prerelease and download
+**royal-companion.zip** under Assets. Extract it to a permanent folder. In
+`chrome://extensions`, turn on Developer mode, choose **Load unpacked** and
+select the extracted folder containing `manifest.json`. Continue with step 3 below.
+Keep the folder in place while Chrome uses it.
+
+The Royal Companion workflow tests and packages changes to the extension and
+its bundled dependencies on main. Each build has a tag based on the commit,
+so builds with the same manifest version remain distinct. It can also be run
+manually from Actions on main. Companion prereleases leave the latest stable
+release unchanged.
+
+## Build locally and try the provider connection
 
 1. From the repository root run `node companion/build.mjs` with Node 22 or later.
 2. In Chrome open `chrome://extensions`, turn on Developer mode, choose **Load
