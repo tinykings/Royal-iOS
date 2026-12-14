@@ -10,7 +10,7 @@ can refresh Reddit Mix and YouTube Subscriptions and save posts from either feed
 The extension handles provider requests. Home mixes both feeds and syncs shown
 post IDs with iOS. New items appear above the previous refresh divider. To include
 recommendations, turn on **Include recommendations** in Royal on iPhone, let it
-sync, then refresh Home. The web setting is read-only.
+sync, then refresh Home.
 
 You can open a post, play a YouTube video on the page, and unsave (with Undo). An
 unsave syncs back to iOS as a tombstone, like everywhere else.
@@ -67,7 +67,7 @@ deployed to Production for iOS.
 
 - `index.html`, `app.mjs`, `site.css`: the page.
 - `site.mjs`: storage, Apple sign-in and sync, tested in `tests/site.test.mjs`.
-- `shared/`: CloudKit client, library, sync and conflict rules, preferences,
+- `shared/`: CloudKit client, library, sync and conflict rules,
   stylesheet, tested in `tests/` against the fake CloudKit server in
   `tests/fake-cloudkit.mjs`.
 

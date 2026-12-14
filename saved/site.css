@@ -11,7 +11,7 @@ header .home:hover h1 { text-decoration: underline; text-decoration-color: var(-
 .intro h2 { margin: 0 0 8px; font-size: 22px; }
 .intro p { margin: 0 auto; max-width: 52ch; color: var(--muted); }
 .intro button { display: block; margin: 20px auto 0; padding: 10px 22px; }
-.account[hidden], .settings-panel[hidden] { display: none; }
+.account[hidden] { display: none; }
 
 #notice[hidden], #undo[hidden] { display: none; }
 .undo { margin: 8px 0; font-size: 14px; color: var(--muted); }
@@ -22,10 +22,6 @@ header .home:hover h1 { text-decoration: underline; text-decoration-color: var(-
 #player { margin-top: 8px; }
 
 footer { margin-top: 32px; }
-.settings-panel { font-size: 15px; }
-.settings-panel summary { cursor: pointer; font-weight: 600; color: var(--muted); }
-.settings-panel .settings { background: var(--surface); border: 1px solid var(--line); border-radius: 16px; padding: 4px 20px 8px; margin: 12px 0; }
-.settings-panel .settings label:first-of-type { border-top: 0; }
 #sync-status:empty { display: none; }
 /* Sign out (or Sign in again) at the very bottom of the page. */
 footer .account { display: block; margin-top: 16px; padding: 6px 14px; transition: filter .15s, background-color .15s, border-color .15s; }
