@@ -41,6 +41,11 @@ struct SavedSyncLibrary: Codable {
     var systemFields: [String: Data] = [:]
     var lastSync: Date?
 
+    // The last server snapshot. Local edits already persist in RSSFeed's backup.
+    var rssSnapshot: RSSFeed.Backup?
+    var rssSystemFields: Data?
+    var rssSupported = true
+
     // The RoyalSeen record: post ids the All feed has shown on any device, oldest
     // first, at most SeenSyncCodec.limit, and the sources that have had posts in All.
     var seen: [String] = []
@@ -86,6 +91,11 @@ struct SavedSyncLibrary: Codable {
         dirty = try c.decode([String: Mark].self, forKey: .dirty)
         rev = try c.decode(Int.self, forKey: .rev)
         changeToken = try c.decodeIfPresent(Data.self, forKey: .changeToken)
+        rssSnapshot = try c.decodeIfPresent(RSSFeed.Backup.self, forKey: .rssSnapshot)
+        rssSystemFields = try c.decodeIfPresent(Data.self, forKey: .rssSystemFields)
+        rssSupported = try c.decodeIfPresent(Bool.self, forKey: .rssSupported) ?? true
+        // Older releases could advance past the subscription record.
+        if !c.contains(.rssSupported) { changeToken = nil }
         zoneReady = try c.decode(Bool.self, forKey: .zoneReady)
         systemFields = try c.decode([String: Data].self, forKey: .systemFields)
         lastSync = try c.decodeIfPresent(Date.self, forKey: .lastSync)
@@ -171,6 +181,9 @@ struct SavedSyncLibrary: Codable {
         zoneReady = false
         changeToken = nil
         systemFields = [:]
+        rssSystemFields = nil
+        rssSnapshot = nil
+        rssSupported = true
         homeSystemFields = nil
         if homePreferences != nil { rev += 1; homeDirty = rev }
         seenSystemFields = nil

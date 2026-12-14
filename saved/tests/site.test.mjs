@@ -248,3 +248,39 @@ test("local sync errors identify the failure without disclosing exception detail
   assert.doesNotMatch(syncMessage(new TypeError("private data")), /private data/);
   assert.doesNotMatch(syncMessage({ name: "private data" }), /private data/);
 });
+
+test("RSS sync imports iOS titles, rebases URL edits and lets the last feed be removed", async () => {
+  const server = fakeCloudKit();
+  const a = browser(server), b = browser(server);
+  const feed = { url: "https://example.com/feed", title: "Phone feed" };
+  server.signIn("ios", "_u");
+  await phone(server, "ios", [{ recordName: "rssFeeds", recordType: "RoyalAllSnapshot",
+    fields: { snapshot: str(JSON.stringify({ feeds: [feed], modified: 123 })), schemaVersion: int(1) } }]);
+  assert.deepEqual((await signIn(a, server, "a", "_u")).rss.feeds, [feed]);
+  await signIn(b, server, "b", "_u");
+  assert.equal((await a.site.editFeed(feed.url, true, "_someoneElse")).sync.pending, 0);
+  await a.site.editFeed(feed.url, true, "_u");
+  await b.site.editFeed("feed://other.example.org/rss", false, "_u");
+  await b.site.sync();
+  const merged = await a.site.sync();
+  assert.deepEqual(merged.rss.feeds, [{ url: "https://other.example.org/rss" }]);
+  assert.ok(merged.rss.modified > 123);
+  assert.equal(merged.sync.pending, 0);
+  assert.deepEqual((await b.site.sync()).rss, merged.rss);
+  await b.site.editFeed(merged.rss.feeds[0].url, true, "_u");
+  await b.site.sync();
+  assert.deepEqual((await a.site.sync()).rss.feeds, []);
+  assert.equal((await a.site.signOut()).rss, null);
+});
+
+test("web-first subscriptions stay additive until iPhone publishes its list", async () => {
+  const server = fakeCloudKit(), b = browser(server);
+  await signIn(b, server, "b", "_u");
+  await b.site.editFeed("example.org/rss", false, "_u");
+  await b.site.editFeed("http://example.org/rss", false, "_u");
+  await assert.rejects(b.site.editFeed("file:///etc/test", false, "_u"));
+  await b.site.sync();
+  const snapshot = JSON.parse(server.records("_u")[0].fields.snapshot.value);
+  assert.equal(snapshot.additionsOnly, true);
+  assert.deepEqual(snapshot.feeds, [{ url: "https://example.org/rss" }]);
+});

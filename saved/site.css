@@ -67,3 +67,29 @@ footer .account.secondary:hover { filter: none; border-color: var(--gold); backg
 #player:not([hidden]) ~ #saved-list .divider {
   scroll-margin-top: calc(var(--header-height, 60px) + var(--player-height, 0px) + 12px);
 }
+
+#refresh[hidden] + #settings { margin-left: auto; }
+#preferences {
+  width: min(520px, 94vw); max-height: 85dvh; padding: 20px;
+  background: var(--surface); color: var(--text); border: 1px solid var(--line);
+  border-radius: var(--radius); box-shadow: 0 16px 60px rgb(0 0 0 / .2);
+}
+#preferences::backdrop { background: rgb(0 0 0 / .38); }
+#preferences h2 { flex: 1; margin: 0; font-size: 22px; }
+#preferences h3 { margin: 20px 0 4px; font-size: 17px; }
+#rss-help { margin: 0 0 14px; }
+#add-feed:not([hidden]), #subscriptions li { display: flex; align-items: center; gap: 10px; }
+#feed-url { min-width: 0; }
+#rss-status, #subscriptions small { color: var(--muted); font-size: 14px; }
+#subscriptions { margin: 0; padding: 0; }
+#subscriptions li { padding: 12px 0; border-top: 1px solid var(--line); }
+#subscriptions div { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+#subscriptions small { display: block; }
+#subscriptions .rss-error { color: var(--gold-ink); }
+#subscriptions button { font-size: 13px; padding: 6px 12px; }
+@media (max-width: 420px) {
+  header { gap: 6px; }
+  header .home { gap: 6px; }
+  header h1 { font-size: 19px; }
+  #settings, #refresh { font-size: 14px; padding: 7px 10px; }
+}

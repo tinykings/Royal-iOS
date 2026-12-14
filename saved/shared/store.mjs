@@ -2,6 +2,7 @@
 // switching accounts never shows (or pushes) another account's data or pending
 // changes; without sync, the local library is used. All updates are serialized,
 // so overlapping changes and a sync in flight can't lose one another.
+import { editSubscriptions, feedAddress } from "./rss.mjs";
 import { emptyState, savedPosts, setSaved } from "./library.mjs";
 import { mergeSeen, markDirty, pendingCount } from "./sync.mjs";
 
@@ -56,6 +57,8 @@ export function createLibrary({ storage, now = () => Date.now(), onChange = () =
   const view = (state, syncSettings) => ({
     saved: savedPosts(state),
     seen: state.seen ?? { ids: [], sources: [] },
+    rss: state.rss ?? null,
+    unsupportedRSS: Boolean(state.sync?.unsupportedRSS),
     recommendations: state.recommendations ?? null,
     sync: syncSettings && state.sync
       ? { enabled: true, account: syncSettings.account, environment: syncSettings.environment, pending: pendingCount(state), lastSync: state.sync.lastSync }
@@ -69,6 +72,16 @@ export function createLibrary({ storage, now = () => Date.now(), onChange = () =
   return {
     settings,
     view: currentView,
+    async editFeed(url, remove) {
+      const address = feedAddress(url);
+      if (!address) throw new Error("Invalid feed address");
+      const rss = { url: address, remove };
+      await userChange(state => {
+        if (state.sync?.unsupportedRSS) return state;
+        const next = editSubscriptions(state.rss, [rss], now() / 1000);
+        return next.feeds.length === (state.rss?.feeds.length ?? 0) ? state : { ...state, rss: next };
+      }, { rss });
+    },
     async noteHome(posts) {
       await userChange(state => {
         const seen = mergeSeen(state.seen, { ids: posts.map(p => p.id), sources: posts.map(p => p.source) });

@@ -11,12 +11,12 @@ const granted = { contains: async () => true };
 const message = action => ({ action, version: 1 });
 const post = (id, source = "reddit") => ({ id, title: id, url: "https://example.com/" + id, source });
 
-test("the unpacked ID matches Royal Saved and only the two optional hosts are requested", () => {
+test("the unpacked ID matches Royal Saved and feed host access stays optional", () => {
   const id = createHash("sha256").update(Buffer.from(manifest.key, "base64")).digest("hex")
     .slice(0, 32).replace(/./g, digit => String.fromCharCode(97 + parseInt(digit, 16)));
   assert.equal(id, COMPANION_ID);
-  assert.deepEqual(manifest.optional_host_permissions, Object.values(providers).map(p => p.origin));
-  assert.deepEqual(manifest.permissions, ["offscreen", "scripting"]);
+  assert.deepEqual(manifest.optional_host_permissions, [...Object.values(providers).map(p => p.origin), "https://*/*"]);
+  assert.deepEqual(manifest.permissions, ["offscreen", "scripting", "storage"]);
   assert.equal(manifest.host_permissions, undefined);
   assert.deepEqual(manifest.externally_connectable.matches, ["https://royal.tinyk.ing/saved/*"]);
 });
@@ -37,7 +37,7 @@ test("unknown commands, old versions and denied hosts never start a fetch", asyn
   const handle = createBridge({ contains: async () => false }, () => calls++, () => calls++);
   for (const action of ["fetch", "constructor", ["youtube"], "__proto__"]) assert.equal(await handle(message(action)), null);
   assert.equal(await handle({ version: 2, action: "reddit" }), null);
-  assert.deepEqual(await handle(message("status")), { version: 1, recommendations: true });
+  assert.deepEqual(await handle(message("status")), { version: 1, recommendations: true, rss: true });
   assert.equal((await handle(message("youtube"))).error, "permission");
   assert.equal(calls, 0);
 });

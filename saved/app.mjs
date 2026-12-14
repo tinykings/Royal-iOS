@@ -3,6 +3,7 @@
 import { createSite, describeCloudKitError, CloudKitError, takeCallback } from "./site.mjs";
 import { SYNC_SETTINGS_KEY } from "./shared/store.mjs";
 import { homePosts, splitHome } from "./shared/home.mjs";
+import { feedAddress } from "./shared/rss.mjs";
 import { providers, problem, request } from "./shared/feeds.mjs";
 
 const main = document.querySelector("main");
@@ -200,7 +201,7 @@ function renderPost(post, saved) {
 let current = null; // the last view from site.mjs
 let lastMessage = null;
 
-// Feed contents stay in the tab. Only shown IDs and sources sync to iCloud.
+// Feed contents stay in the tab. Subscriptions and shown IDs sync to iCloud.
 let companion = {}, feed = "saved", lists = {}, home = null, warnings = [];
 let refreshing = false, session = 0;
 const tabs = $("#feeds");
@@ -213,7 +214,8 @@ tabs.addEventListener("click", event => {
   feed = tab;
   render();
   window.scrollTo(0, 0);
-  if (tab === "home" && home?.unrecorded) recordHome();
+  if (tab === "home" && rssNeedsRefresh) refreshHome();
+  else if (tab === "home" && home?.unrecorded) recordHome();
 });
 
 async function recordHome() {
@@ -226,6 +228,74 @@ async function recordHome() {
   } catch {
     shown.unrecorded = true;
     if (generation === session) showNotice("Couldn't save Home history. Check browser storage and try again.");
+  }
+}
+
+const dialog = $("#preferences");
+const feedURL = $("#feed-url");
+const rssStatus = $("#rss-status");
+const rssResults = new Map();
+let rssNeedsRefresh = false;
+
+$("#settings").onclick = () => {
+  rssStatus.textContent = "";
+  renderSettings();
+  dialog.showModal();
+};
+$("#done").onclick = () => dialog.close();
+dialog.onclose = () => {
+  if (rssNeedsRefresh && feed === "home") refreshHome();
+};
+
+function renderSettings() {
+  const feeds = current.rss?.feeds ?? [];
+  $("#rss-help").textContent = current.unsupportedRSS ? "Update Royal to edit this feed list."
+    : !current.rss || current.rss.additionsOnly ? "Open the updated iPhone app with iCloud sync on to bring over your existing feeds."
+    : !companion.rss ? "Feeds sync with iPhone. Install or update Royal Companion to read them in Home."
+    : "Feeds sync with iPhone. Allow new sites in Royal Companion after refreshing Home.";
+  $("#add-feed").hidden = current.unsupportedRSS;
+  const rows = feeds.map(({ url, title }) => {
+    const result = rssResults.get(url);
+    const name = result?.title || title || new URL(url).hostname;
+    const row = element("li");
+    const details = element("div");
+    details.append(element("strong", null, name), element("small", null, url));
+    if (result?.error) details.append(element("small", "rss-error", result.error === "permission"
+      ? "Allow this site in Royal Companion" : "Couldn’t read this feed. Check the feed URL."));
+    const remove = element("button", "secondary", "Remove");
+    remove.setAttribute("aria-label", "Remove " + name);
+    remove.disabled = current.unsupportedRSS;
+    remove.onclick = () => editFeed(url, true);
+    row.append(details, remove);
+    return row;
+  });
+  $("#subscriptions").replaceChildren(...(rows.length ? rows : [element("li", "hint", "No feeds yet.")]));
+}
+
+$("#add-feed").onsubmit = event => {
+  event.preventDefault();
+  const url = feedAddress(feedURL.value);
+  if (!url) { rssStatus.textContent = "Enter a valid HTTPS feed address."; return; }
+  if (current.rss?.feeds.some(feed => feedAddress(feed.url) === url)) {
+    rssStatus.textContent = "This feed is already on your list.";
+    return;
+  }
+  editFeed(url, false);
+};
+
+async function editFeed(url, remove) {
+  const generation = session;
+  try {
+    const next = await site.editFeed(url, remove, current.sync.account);
+    if (generation !== session) return;
+    apply(next);
+    if (generation !== session || next.unsupportedRSS) return;
+    if (!remove) feedURL.value = "";
+    rssStatus.textContent = remove ? "Feed removed." : "Feed added.";
+    rssNeedsRefresh = true;
+    if (!dialog.open && feed === "home") refreshHome();
+  } catch {
+    rssStatus.textContent = "Couldn’t save this change. Check browser storage and try again.";
   }
 }
 
@@ -250,9 +320,31 @@ async function refreshHome(initial = false) {
     if (generation !== session) return;
     const recommendations = current.recommendations && companion.recommendations;
     const extras = recommendations ? Promise.all(["redditHome", "youtubeHome"].map(load)) : [];
+    const urls = (current.rss?.feeds ?? []).map(item => item.url);
+    const rss = companion.rss ? request("rss", undefined, urls) : null;
+    rssNeedsRefresh = false;
     const updates = [...await regular, ...await extras];
+    const resultRSS = await rss;
     if (generation !== session) return;
     warnings = [];
+    delete lists.rss;
+    rssResults.clear();
+    if (urls.length && !companion.rss) warnings.push("Update Royal Companion to load RSS feeds.");
+    if (resultRSS?.results) {
+      const activeURLs = new Set(current.rss?.feeds.map(item => item.url));
+      const articles = [];
+      resultRSS.results.forEach((result, index) => {
+        if (!activeURLs.has(urls[index])) return;
+        rssResults.set(urls[index], { title: result.title, error: result.error });
+        if (result.posts) articles.push(...result.posts);
+      });
+      if (resultRSS.results.some(result => result.error === "permission")) {
+        warnings.push("Allow RSS sites in the Royal Companion popup, then refresh.");
+      }
+      if (resultRSS.results.some(result => result.error === "failed")) warnings.push("Check Settings for RSS feeds that failed to load.");
+      const unique = new Map(articles.map(post => [post.id, post]));
+      lists.rss = [...unique.values()].sort((a, b) => b.created - a.created).slice(0, 100);
+    } else if (rss && urls.length) warnings.push("Couldn’t load RSS. Check Royal Companion and refresh.");
     if (current.recommendations && !companion.recommendations) {
       warnings.push("Update Royal Companion to include recommendations from your iPhone settings.");
     }
@@ -275,7 +367,7 @@ async function refreshHome(initial = false) {
     const active = feed === "home";
     const anchor = active && readingPosition();
     const atTop = active && window.scrollY <= 2;
-    const loaded = updates.some(([, result]) => result.posts);
+    const loaded = updates.some(([, result]) => result.posts) || Boolean(lists.rss?.length);
     if (!posts.length) home = null;
     else if (loaded) {
       home = splitHome(posts, lists.youtube ?? [], current.seen, home?.history);
@@ -304,6 +396,7 @@ async function refreshHome(initial = false) {
     if (generation === session) {
       refreshing = false;
       render();
+      if (rssNeedsRefresh && !dialog.open && feed === "home") refreshHome();
     }
   }
 }
@@ -356,6 +449,8 @@ function render() {
   account.classList.toggle("secondary", signedIn);
   account.hidden = firstVisit;
   $("#intro").hidden = !firstVisit;
+  $("#settings").hidden = !signedIn || !synced;
+  if (dialog.open) renderSettings();
   showFeed(current.saved);
   const status = $("#sync-status");
   if (!synced) status.textContent = "";
@@ -370,6 +465,11 @@ function render() {
 function apply(result, { message } = {}) {
   if (current && (current.sync.account !== result.sync.account || (current.signedIn && !result.signedIn))) {
     session++;
+    rssResults.clear();
+    if (companion.rss) request("rss", undefined, []);
+    rssNeedsRefresh = false;
+    dialog.close();
+    feedURL.value = "";
     lists = {};
     home = null;
     warnings = [];

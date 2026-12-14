@@ -30,7 +30,23 @@
         <button data-feed="saved">Saved</button>
       </nav>
       <button id="refresh" hidden>Refresh</button>
+      <button id="settings" class="secondary" aria-haspopup="dialog" hidden>Settings</button>
     </header>
+    <dialog id="preferences" aria-labelledby="settings-title">
+      <div class="actions">
+        <h2 id="settings-title">Settings</h2>
+        <button id="done" class="secondary">Done</button>
+      </div>
+      <h3>RSS feeds</h3>
+      <p class="hint" id="rss-help"></p>
+      <form id="add-feed">
+        <input id="feed-url" aria-label="RSS or Atom feed URL" inputmode="url" autocomplete="off"
+               placeholder="RSS or Atom feed URL" required>
+        <button>Add</button>
+      </form>
+      <p id="rss-status" role="status"></p>
+      <ul id="subscriptions"></ul>
+    </dialog>
     <aside id="player" aria-label="Video player" hidden>
       <div class="player-frame"><iframe title="YouTube video" allow="autoplay; encrypted-media; fullscreen; picture-in-picture" referrerpolicy="strict-origin-when-cross-origin"></iframe></div>
       <div class="player-bar">

@@ -27,7 +27,9 @@ export async function runSync({ api, library, now = () => Date.now() }) {
   if (!state?.sync) throw new SyncPausedError("This account's library is missing. Sign out and sign in again.");
   // Saved-only clients advanced this cursor past Home records. Replay once
   // without losing offline intentions or the current account's library.
-  if (!state.sync.homeEnabled) state = await setSync(() => ({ syncToken: null, homeEnabled: true }));
+  if (!state.sync.homeEnabled || !state.sync.rssEnabled) {
+    state = await setSync(() => ({ syncToken: null, homeEnabled: true, rssEnabled: true }));
+  }
   if (!state.sync.zoneReady) {
     await api.ensureSyncZone();
     state = await setSync(() => ({ zoneReady: true }));

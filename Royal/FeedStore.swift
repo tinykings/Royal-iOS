@@ -72,6 +72,15 @@ final class FeedStore: ObservableObject {
         indexSaved()
         savedSync.onChange = { [weak self] in self?.reloadSaved() }
         savedSync.onSeenChange = { [weak self] in self?.mergeSyncedSeen() }
+        savedSync.onRSSChange = { [weak self] backup in
+            guard let self else { return }
+            if backup.additionsOnly == true {
+                _ = self.importRSSFeeds(backup.feeds)
+            } else {
+                RSSFeed.saveToCloud(backup)
+                self.reconcileRSSFeeds()
+            }
+        }
         savedSync.onRecommendations = { [weak self] enabled in
             self?.includeRecommendations = enabled
         }
@@ -363,6 +372,7 @@ final class FeedStore: ObservableObject {
     func moveRSSFeeds(from offsets: IndexSet, to destination: Int) {
         rssFeeds.move(fromOffsets: offsets, toOffset: destination)
         RSSFeed.save(rssFeeds)
+        savedSync.scheduleSync(after: 0)
     }
 
     // Adds an OPML file's feeds that aren't in the list yet; returns how many.
@@ -378,6 +388,7 @@ final class FeedStore: ObservableObject {
 
     private func saveRSSFeeds() {
         RSSFeed.save(rssFeeds)
+        savedSync.scheduleSync(after: 0)
         noteRSSChanged()
     }
 
@@ -412,6 +423,7 @@ final class FeedStore: ObservableObject {
         }
         if backup.modified > localModified {
             RSSFeed.adopt(backup)
+            savedSync.scheduleSync(after: 0)
             guard backup.feeds != rssFeeds else { return }
             let kept = Set(backup.feeds.map(\.url))
             rssFeedErrors = rssFeedErrors.filter { kept.contains($0.key) }

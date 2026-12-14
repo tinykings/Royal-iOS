@@ -1,6 +1,6 @@
 # Royal Companion for desktop Chrome
 
-This unpacked Manifest V3 extension adds Reddit Mix and YouTube Subscriptions to
+This unpacked Manifest V3 extension adds RSS, Reddit Mix and YouTube Subscriptions to
 [Royal Saved](https://royal.tinyk.ing/saved/). It uses the current Chrome profile.
 The Apple Account for saves and the provider accounts used for feeds are separate.
 Check which accounts are active before saving, especially on a shared computer.
@@ -39,7 +39,7 @@ release unchanged.
 ## Try the website after deployment
 
 Reload Royal Saved and sign in with the same Apple Account used by the production
-iOS app. Home loads both providers together. Click **Refresh** at the top and
+iOS app. Home loads the enabled providers together. Click **Refresh** at the top and
 scroll up from the previous refresh divider for new items. The active tab holds feed results in memory. Use the heart to save
 a post, check it on iPhone, then unsave on iPhone and bring the website back to
 the foreground. Also check that disabling the extension and reloading leaves Saved
@@ -55,14 +55,23 @@ Companion opens Reddit Home in a temporary background tab and uses Chrome’s
 scripting permission to read the rendered cards. Leave the tab in the background
 so Companion can close it. Switching to it interrupts the read. Like opening
 Reddit normally, this can add entries to browser history. Home history syncs across devices.
-RSS subscriptions remain on iOS. Older YouTube pages may fail to
+Older YouTube pages may fail to
 load even when the first page works. Provider data formats can change.
+
+## RSS in Companion 0.3.0
+
+Open the updated iOS app once to publish its subscription list. In Royal Saved
+open **Settings** to add direct RSS or Atom feed URLs or remove feeds. Refresh
+Home, open the extension popup, allow the listed feed sites and refresh again.
+Only individual HTTPS hosts are requested. Feed requests omit credentials and
+skip responses redirected to another origin. Use the final feed URL for those.
+The popup keeps hostnames in Chrome session storage. Chrome retains granted
+permissions until revoked in the popup or Chrome’s extension settings.
 
 ## Boundaries
 
 The extension bundles the repository's sources.js and post validator. Its worker
-accepts only status and fixed provider reads from the top-level Royal Saved page.
-It uses the browser's credentialed fetch, with no cookies API, persistent content scripts,
-arbitrary URL requests, Apple token or persistent feed storage. The manifest's
+accepts status, fixed provider reads and HTTPS feed lists from the top-level Royal Saved page.
+Only Reddit and YouTube account reads use browser credentials. Companion has no cookies API, persistent content scripts, Apple token or persistent feed storage. The manifest's
 public key gives unpacked builds a stable ID. Recheck the ID before distributing
 a store build. Run `node --test` at the repository root for mocked checks.

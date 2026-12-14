@@ -55,6 +55,8 @@ struct RSSFeed: Codable, Hashable, Identifiable {
 
     // The iCloud copy: one value, so the list and its time always arrive together.
     struct Backup: Codable {
+        // Before the first phone sync, web edits are additions to the existing iCloud list.
+        var additionsOnly: Bool? = nil
         var feeds: [RSSFeed]
         var modified: Double
     }

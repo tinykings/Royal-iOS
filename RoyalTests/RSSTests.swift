@@ -6,6 +6,19 @@ final class RSSTests: XCTestCase {
         try RSSFetcher.parse(Data(xml.utf8), feedURL: URL(string: feed)!)
     }
 
+    func testCompanionArticleIDAndWebSubscriptionFormat() throws {
+        let data = Data(#"{"feeds":[{"url":"https://example.com/feed"}],"modified":123.5,"additionsOnly":true}"#.utf8)
+        let backup = try JSONDecoder().decode(RSSFeed.Backup.self, from: data)
+        XCTAssertEqual(backup.feeds, [RSSFeed(url: "https://example.com/feed")])
+        XCTAssertEqual(backup.modified, 123.5)
+        XCTAssertEqual(backup.additionsOnly, true)
+        let result = try parse("""
+            <rss><channel><item><title>Article</title><guid>abc</guid>
+            <link>https://example.com/a</link></item></channel></rss>
+            """)
+        XCTAssertEqual(result.posts.first?.id, "rss_a38b34a0a4c6de02abe65739")
+    }
+
     func testRSS2Items() throws {
         let result = try parse("""
             <?xml version="1.0"?>

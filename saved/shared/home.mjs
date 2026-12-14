@@ -2,7 +2,7 @@ import { mix } from "./feeds.mjs";
 
 // Keep subscriptions ahead of duplicates from either recommendation feed.
 export function homePosts(lists, recommendations) {
-  const regular = [lists.reddit ?? [], lists.youtube ?? []];
+  const regular = [lists.reddit ?? [], lists.rss ?? [], lists.youtube ?? []];
   if (!recommendations) return mix(regular);
   const ids = new Set(regular.flat().map(post => post.id));
   const urls = new Set(regular.flat().map(post => post.url));

@@ -1,3 +1,4 @@
+import { loadRSS } from "./rss.mjs";
 import { fetchReddit, fetchYouTube, NotLoggedInError } from "../sources.js";
 import { cleanPosts, providers } from "../saved/shared/feeds.mjs";
 
@@ -33,7 +34,11 @@ export function createBridge(permissions, reddit = fetchReddit, youtube = fetchY
   return async message => {
     if (message?.version !== 1) return null;
     const { action } = message;
-    if (action === "status") return { version: 1, recommendations: true };
+    if (action === "status") return { version: 1, recommendations: true, rss: true };
+    if (action === "rss") {
+      try { return { version: 1, ...await loadRSS(message.urls, permissions) }; }
+      catch { return { version: 1, error: "failed" }; }
+    }
     if (!["reddit", "youtube", "redditHome", "youtubeHome"].includes(action)) return null;
     if (!pending.has(action)) pending.set(action, load(action).finally(() => pending.delete(action)));
     return { version: 1, ...await pending.get(action) };

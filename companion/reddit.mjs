@@ -1,5 +1,6 @@
 // Parse the server-rendered cards without executing provider scripts or loading
 // images. Only the worker can ask this offscreen document to read Reddit Home.
+import { parseRSS } from "./rss-parser.mjs";
 import { parseRedditHome, redditForYouURL } from "../sources.js";
 
 async function home() {
@@ -21,7 +22,12 @@ async function home() {
 }
 
 chrome.runtime.onMessage.addListener((message, sender, respond) => {
-  if (sender.id !== chrome.runtime.id || message?.target !== "reddit-parser") return false;
+  if (sender.id !== chrome.runtime.id) return false;
+  if (message?.target === "rss-parser") {
+    parseRSS(message.xml, message.url).then(respond, () => respond(null));
+    return true;
+  }
+  if (message?.target !== "reddit-parser") return false;
   home().then(respond, () => respond(null));
   return true;
 });

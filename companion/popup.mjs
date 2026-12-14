@@ -41,3 +41,39 @@ for (const [source, { name, origin }] of Object.entries(providers)) {
   };
   await update();
 }
+
+// Request only the specific hosts reported by the most recent Home refresh.
+const { rssHosts = [] } = await chrome.storage.session.get("rssHosts");
+const rss = document.createElement("section");
+const heading = document.createElement("strong");
+heading.textContent = "RSS feeds";
+const hint = document.createElement("p");
+hint.textContent = rssHosts.length ? "Allow feed sites, then refresh Home. RSS requests omit cookies."
+  : "Refresh Home in Royal Saved to see your feed sites here.";
+rss.append(heading, hint);
+document.querySelector("#providers").append(rss);
+for (const host of rssHosts) {
+  // These hosts already have a toggle above that also enables signed-in reads.
+  if (Object.values(providers).some(provider => new URL(provider.origin).hostname === host)) continue;
+  const access = { origins: [`https://${host}/*`] };
+  const row = document.createElement("div");
+  row.className = "actions";
+  const label = document.createElement("strong");
+  label.textContent = host;
+  const button = document.createElement("button");
+  const update = async () => {
+    const enabled = await chrome.permissions.contains(access);
+    button.textContent = enabled ? "Disable" : "Allow";
+    button.classList.toggle("secondary", enabled);
+    button.onclick = async () => {
+      try {
+        if (enabled) await chrome.permissions.remove(access);
+        else await chrome.permissions.request(access);
+      } catch { hint.textContent = "Check Chrome’s site access settings."; }
+      await update();
+    };
+  };
+  await update();
+  row.append(label, button);
+  rss.append(row);
+}

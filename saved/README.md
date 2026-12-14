@@ -6,8 +6,11 @@ server. Saved posts sync through Apple's CloudKit Web Services API with your pri
 iCloud database, the same `RoyalSavedPost` records iOS writes
 ([sync schema](https://github.com/tinykings/Royal-iOS/blob/main/docs/sync-schema.md)).
 With the optional [Royal Companion](../companion/README.md), desktop Chrome users
-can refresh Reddit Mix and YouTube Subscriptions and save posts from either feed.
-The extension handles provider requests. Home mixes both feeds and syncs shown
+can refresh RSS, Reddit Mix and YouTube Subscriptions. **Settings** manages
+direct RSS and Atom URLs even without Companion. Open the updated iOS app once
+to import the existing iCloud list. After refreshing Home, allow each RSS host
+in Companion 0.3.0 or later and refresh again.
+The extension handles provider requests. Home mixes the feeds and syncs shown
 post IDs with iOS. New items appear above the previous refresh divider. To include
 recommendations, turn on **Include recommendations** in Royal on iPhone, let it
 sync, then refresh Home.

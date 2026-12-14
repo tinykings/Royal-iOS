@@ -31,7 +31,7 @@ struct SyncSection: View {
                 Text("Sync")
             } footer: {
                 Text(sync.isOn
-                     ? "Saved posts sync through your private iCloud database with your other devices and Royal on the web at royal.tinyk.ing/saved. Which posts Home has already shown syncs with your other devices, so posts seen on one aren't new on another at its next refresh."
+                     ? "Saved posts and RSS subscriptions sync through your private iCloud database with your other devices and Royal on the web at royal.tinyk.ing/saved. Which posts Home has already shown syncs with your other devices, so posts seen on one aren't new on another at its next refresh."
                      : "Saved posts stay on this device until iCloud is ready, then sync through your private iCloud database with your other devices and Royal on the web at royal.tinyk.ing/saved.")
             }
         }

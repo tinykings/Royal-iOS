@@ -14,6 +14,7 @@
 // - Unsaves are tombstones (isSaved 0), never deletions.
 // - Imports (turning sync on with local data) never overwrite an existing remote
 //   record or tombstone.
+import { editSubscriptions, validSubscriptions } from "./rss.mjs";
 import { normalizePost } from "./library.mjs";
 
 export const SCHEMA_VERSION = 1;
@@ -22,7 +23,7 @@ const PREFIX = "saved.";
 export const savedRecordName = postID => `${PREFIX}${postID}`;
 
 export function emptySync() {
-  return { homeEnabled: true, rev: 0, syncToken: null, zoneReady: false, tags: {}, dirty: { saved: {} }, lastSync: null };
+  return { rssEnabled: true, homeEnabled: true, rev: 0, syncToken: null, zoneReady: false, tags: {}, dirty: { saved: {} }, lastSync: null };
 }
 
 // --- Marking local intentions -------------------------------------------------
@@ -36,6 +37,10 @@ function bump(state) {
 export function markDirty(state, change) {
   if (!state.sync) return state;
   const { rev, sync } = bump(state);
+  if (change.rss) {
+    const edits = (sync.dirty.rss?.edits ?? []).filter(edit => edit.url !== change.rss.url);
+    sync.dirty.rss = { rev, edits: [...edits, change.rss] };
+  }
   if (change.seen) sync.dirty.seen = { rev };
   if (change.saved) sync.dirty.saved[change.saved] = { rev, mode: "set" };
   return { ...state, sync };
@@ -53,7 +58,7 @@ export function startSync(localState) {
 export function pendingCount(state) {
   const dirty = state.sync?.dirty;
   if (!dirty) return 0;
-  return Object.keys(dirty.saved).length + Number(Boolean(dirty.seen));
+  return Object.keys(dirty.saved).length + Number(Boolean(dirty.seen)) + Number(Boolean(dirty.rss));
 }
 
 // --- Wire format ----------------------------------------------------------------
@@ -63,6 +68,9 @@ const int = value => ({ value, type: "INT64" });
 const ISO_DATE = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d{1,3})?Z$/;
 
 function recordFor(state, recordName) {
+  if (recordName === "rssFeeds") return { recordType: "RoyalAllSnapshot", fields: {
+    snapshot: str(JSON.stringify(state.rss)), schemaVersion: int(SCHEMA_VERSION),
+  } };
   if (recordName === "seen") return { recordType: "RoyalSeen", fields: {
     ids: str(JSON.stringify(state.seen.ids)), sources: str(JSON.stringify(state.seen.sources)),
     schemaVersion: int(SCHEMA_VERSION),
@@ -111,6 +119,23 @@ export function applyRemoteChanges(state, records) {
   const { sync } = next;
   for (const record of records) {
     const name = record?.recordName;
+    if (name === "rssFeeds") {
+      if (record.deleted) {
+        delete sync.tags.rssFeeds;
+        delete sync.unsupportedRSS;
+        if (!sync.dirty.rss) delete next.rss;
+        continue;
+      }
+      const remote = parse(field(record, "snapshot"));
+      if (record.recordType !== "RoyalAllSnapshot" || field(record, "schemaVersion") !== 1 || !validSubscriptions(remote)) {
+        sync.unsupportedRSS = true;
+        continue;
+      }
+      delete sync.unsupportedRSS;
+      sync.tags.rssFeeds = record.recordChangeTag;
+      next.rss = sync.dirty.rss ? editSubscriptions(remote, sync.dirty.rss.edits, next.rss.modified) : remote;
+      continue;
+    }
     if (name === "homePreferences") {
       if (record.deleted) delete next.recommendations;
       else if (record.recordType === "RoyalAllSnapshot" && field(record, "schemaVersion") === 1) {
@@ -163,6 +188,7 @@ export function planPush(state) {
   const { dirty, tags } = state.sync;
   const items = Object.entries(dirty.saved).filter(([postID]) => state.saved[postID])
     .map(([postID, mark]) => ({ name: savedRecordName(postID), mark, postID }));
+  if (dirty.rss && !state.sync.unsupportedRSS) items.push({ name: "rssFeeds", mark: dirty.rss });
   if (dirty.seen && !state.sync.unsupportedSeen) items.push({ name: "seen", mark: dirty.seen });
   return items.map(({ name, mark, postID }) => ({
     postID, rev: mark.rev,
@@ -184,8 +210,8 @@ export function applyPushResults(state, plan, results) {
     const result = results[i] ?? {};
     const name = item.operation.record.recordName;
     const { postID } = item;
-    const marks = name === "seen" ? sync.dirty : sync.dirty.saved;
-    const key = name === "seen" ? "seen" : postID;
+    const marks = postID ? sync.dirty.saved : sync.dirty;
+    const key = postID ?? (name === "rssFeeds" ? "rss" : "seen");
     const mark = () => marks[key];
     const clear = () => { delete marks[key]; };
     if (!result.serverErrorCode && result.recordName === name && typeof result.recordChangeTag === "string") {

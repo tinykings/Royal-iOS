@@ -1,24 +1,13 @@
+import { parseOffscreen } from "./offscreen.mjs";
 import { fetchSubscribedSubreddits, NotLoggedInError } from "../sources.js";
 
 export async function redditRecommendations() {
   const followed = await fetchSubscribedSubreddits({ nsfw: true });
   if (!followed.length) throw new NotLoggedInError();
   const names = new Set(followed.map(name => "r/" + name.toLowerCase()));
-  const cards = await staticHome().catch(() => null);
+  const cards = await parseOffscreen({ target: "reddit-parser" }).catch(() => null);
   const posts = cards?.length ? cards : await renderedHome();
   return posts.filter(post => !names.has(post.label.toLowerCase()));
-}
-
-async function staticHome() {
-  if (!(await chrome.runtime.getContexts({ contextTypes: ["OFFSCREEN_DOCUMENT"] })).length) {
-    await chrome.offscreen.createDocument({
-      url: "companion/reddit.html", reasons: ["DOM_PARSER"],
-      justification: "Read recommended posts from Reddit Home without running page scripts.",
-    });
-  }
-  try {
-    return await chrome.runtime.sendMessage({ target: "reddit-parser" });
-  } finally { await chrome.offscreen.closeDocument(); }
 }
 
 const home = "https://www.reddit.com/";

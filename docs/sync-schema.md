@@ -1,6 +1,6 @@
 # Royal CloudKit sync schema (v1)
 
-iOS and Royal Saved sync `RoyalSavedPost` and `RoyalSeen` through the private
+iOS and Royal Saved sync RSS subscriptions, `RoyalSavedPost` and `RoyalSeen` through the private
 CloudKit database. iOS also publishes the Home recommendation setting. The
 website reads this preference but never edits it. Existing Saved-only browser
 libraries replay the zone once to recover records their old cursor skipped.
@@ -62,6 +62,26 @@ refresh (it becomes that refresh's `previouslySeen`); the posts on screen don't 
 An iOS All refresh syncs while the feeds load and waits up to 4 s for it before
 recording the refresh. Note that seen means *shown by All*, not read: a refresh on
 another device that nobody looked at still makes those posts not-new on iOS's next refresh.
+
+### RSS subscriptions
+
+The independent `rssFeeds` record uses the existing `RoyalAllSnapshot` type,
+`schemaVersion` 1 and a `snapshot` JSON string. No new CloudKit fields are needed.
+
+```json
+{"feeds":[{"url":"https://example.org/feed","title":"Example"}],"modified":1800000000.125}
+```
+
+`modified` is Unix seconds. Titles are optional. An empty array removes all
+subscriptions. iOS reconciles this list with its timestamped iCloud key-value
+backup, keeping the newer list. On first sync it publishes the existing list
+(including unedited defaults at time zero). Until then the web sets
+`additionsOnly: true` so the first phone merges those additions before writing
+a complete snapshot. Web clients replay pending URL edits over any newer list
+before a conditional write. An older zone cursor is replayed once per account.
+Article bodies stay local. Companion matches iOS IDs using the first 12 bytes
+of SHA-256 of the subscription URL, a space and the GUID or article URL,
+with the same Hacker News exception.
 
 ### Home preferences
 

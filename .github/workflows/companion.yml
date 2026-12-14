@@ -6,6 +6,7 @@ on:
     paths:
       - "companion/**"
       - "sources.js"
+      - "saved/shared/rss.mjs"
       - "saved/shared/feeds.mjs"
       - "saved/shared/library.mjs"
       - "saved/shared/style.css"

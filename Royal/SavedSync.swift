@@ -1,7 +1,7 @@
 import CloudKit
 import Foundation
 
-// Syncs saves, Home history and the recommendation preference with Royal Saved and other devices,
+// Syncs RSS subscriptions, saves, Home history and the recommendation preference with Royal Saved and other devices,
 // through the RoyalSync zone of the private CloudKit database (docs/sync-schema.md).
 // Always on: it turns itself on for the Apple Account signed in to iCloud, and once
 // it has, the synced library is what the Saved tab shows. Until then (no account, or
@@ -33,6 +33,8 @@ final class SavedSync: ObservableObject {
     var onChange: (() -> Void)?
     // Called when seen ids arrived from another device.
     var onSeenChange: (() -> Void)?
+    var onRSSChange: ((RSSFeed.Backup) -> Void)?
+    nonisolated private static let rssName = "rssFeeds"
     var onRecommendations: ((Bool) -> Void)?
     nonisolated private static let homeName = "homePreferences"
 
@@ -274,6 +276,15 @@ final class SavedSync: ObservableObject {
             }
             var pending = library.pending.map { PushItem.saved(postID: $0.postID, rev: $0.rev) }
                 + (library.seenDirty.map { [PushItem.seen(rev: $0)] } ?? [])
+            if library.rssSupported {
+                let remote = library.rssSnapshot
+                if let remote, remote.additionsOnly == true || remote.modified > RSSFeed.localModified {
+                    onRSSChange?(remote)
+                }
+                if remote == nil || remote?.additionsOnly == true || RSSFeed.localModified > (remote?.modified ?? 0) {
+                    pending.append(.rss(.init(feeds: RSSFeed.load(), modified: RSSFeed.localModified)))
+                }
+            }
             if let rev = library.homeDirty { pending.append(.home(rev: rev)) }
             if pending.isEmpty { break }
             var retry = false
@@ -289,6 +300,9 @@ final class SavedSync: ObservableObject {
                         switch item {
                         case .saved(let postID, let rev):
                             library.pushSucceeded(postID: postID, rev: rev, systemFields: Self.archive(saved))
+                        case .rss(let backup):
+                            library.rssSystemFields = Self.archive(saved)
+                            library.rssSnapshot = backup
                         case .home(let rev):
                             library.homeSystemFields = Self.archive(saved)
                             if library.homeDirty == rev {
@@ -327,12 +341,14 @@ final class SavedSync: ObservableObject {
     private enum PushItem {
         case saved(postID: String, rev: Int)
         case seen(rev: Int)
+        case rss(RSSFeed.Backup)
         case home(rev: Int)
 
         var recordName: String {
             switch self {
             case .saved(let postID, _): SavedSyncCodec.recordName(postID)
             case .seen: SeenSyncCodec.recordName
+            case .rss: SavedSync.rssName
             case .home: SavedSync.homeName
             }
         }
@@ -353,6 +369,12 @@ final class SavedSync: ObservableObject {
                     pulled += 1
                 }
                 for deletion in changes.deletions {
+                    if deletion.recordID.recordName == Self.rssName {
+                        library.rssSystemFields = nil
+                        library.rssSnapshot = nil
+                        library.rssSupported = true
+                        continue
+                    }
                     if deletion.recordID.recordName == Self.homeName {
                         library.homeSystemFields = nil
                         if library.homeDirty == nil { library.homePreferences = nil }
@@ -383,6 +405,19 @@ final class SavedSync: ObservableObject {
     }
 
     private func apply(_ record: CKRecord) {
+        if record.recordID.recordName == Self.rssName, record.recordID.zoneID == Self.zoneID {
+            library.rssSupported = false
+            guard record.recordType == "RoyalAllSnapshot",
+                  (record["schemaVersion"] as? NSNumber)?.intValue == 1,
+                  let json = record["snapshot"] as? String,
+                  let backup = try? JSONDecoder().decode(RSSFeed.Backup.self, from: Data(json.utf8)),
+                  backup.modified >= 0, Set(backup.feeds.map(\.url)).count == backup.feeds.count,
+                  backup.feeds.allSatisfy({ RSSFeed.address($0.url)?.absoluteString == $0.url }) else { return }
+            library.rssSupported = true
+            library.rssSnapshot = backup
+            library.rssSystemFields = Self.archive(record)
+            return
+        }
         if record.recordID.recordName == Self.homeName, record.recordID.zoneID == Self.zoneID {
             guard record.recordType == "RoyalAllSnapshot",
                   (record["schemaVersion"] as? NSNumber)?.intValue == 1,
@@ -417,6 +452,14 @@ final class SavedSync: ObservableObject {
     private func record(for item: PushItem) -> CKRecord? {
         switch item {
         case .saved(let postID, _): return record(for: postID)
+        case .rss(let backup):
+            guard let data = try? JSONEncoder().encode(backup) else { return nil }
+            let id = CKRecord.ID(recordName: Self.rssName, zoneID: Self.zoneID)
+            let record = library.rssSystemFields.flatMap(Self.unarchiveRecord)
+                ?? CKRecord(recordType: "RoyalAllSnapshot", recordID: id)
+            record["snapshot"] = String(decoding: data, as: UTF8.self) as NSString
+            record["schemaVersion"] = NSNumber(value: 1)
+            return record
         case .home:
             guard let value = library.homePreferences, let data = try? JSONEncoder().encode(value) else { return nil }
             let id = CKRecord.ID(recordName: Self.homeName, zoneID: Self.zoneID)

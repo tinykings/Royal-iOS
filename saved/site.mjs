@@ -115,6 +115,12 @@ export function createSite({ storage, pending, locks, fetcher, config = SITE_CLO
       return view();
     }),
     sync: () => exclusive(syncNow),
+    editFeed: (url, remove, account) => exclusive(async () => {
+      if (account && (await library.settings())?.account === account && await getToken()) {
+        await library.editFeed(url, remove);
+      }
+      return view();
+    }),
     noteHome: (posts, account) => exclusive(async () => {
       if (account && (await library.settings())?.account === account && await getToken()) {
         await library.noteHome(posts);

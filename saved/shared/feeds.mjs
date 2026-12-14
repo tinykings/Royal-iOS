@@ -20,15 +20,20 @@ export function problem(source, error) {
   return `Couldn't load ${name}. Check your connection and finish any sign-in prompts on ${name}.`;
 }
 
-export async function request(action, runtime = globalThis.chrome?.runtime) {
+export async function request(action, runtime = globalThis.chrome?.runtime, urls) {
   let timer;
   try {
     const result = await Promise.race([
-      runtime.sendMessage(COMPANION_ID, { version: 1, action }),
+      runtime.sendMessage(COMPANION_ID, { version: 1, action, ...(action === "rss" ? { urls } : {}) }),
       new Promise(resolve => { timer = setTimeout(() => resolve({ version: 1, error: "timeout" }), 45000); }),
     ]);
     if (result?.version === 1) {
-      if (action === "status") return { connected: true, recommendations: result.recommendations === true };
+      if (action === "status") return { connected: true, recommendations: result.recommendations === true, rss: result.rss === true };
+      if (action === "rss" && Array.isArray(result.results) && result.results.length === urls.length) {
+        return { results: result.results.map(row => Array.isArray(row?.posts)
+          ? { posts: cleanPosts("rss", row.posts), title: typeof row.title === "string" ? row.title : null }
+          : { error: row?.error === "permission" ? "permission" : "failed" }) };
+      }
       if (Array.isArray(result.posts)) return { posts: cleanPosts(action.replace(/Home$/, ""), result.posts), partial: result.partial === true };
       if (result.error) return { error: result.error };
     }
