@@ -21,7 +21,15 @@ export function createLibrary({ storage, now = () => Date.now(), onChange = () =
   const activeKey = async () => { const sync = await settings(); return sync ? accountLibraryKey(sync) : LIBRARY_KEY; };
   const load = async key => {
     const { [key]: stored } = await storage.get(key);
-    return stored?.version === 1 ? stored : null;
+    if (stored?.version !== 1) return null;
+    // Early Royal Saved builds shared the desktop library's two-array format.
+    // A failed Home replay may already have advanced the migration flag. Check
+    // the actual shape on every read and persist it with the next normal write.
+    if (Array.isArray(stored.seen)) {
+      const { seen, sources, ...rest } = stored;
+      return { ...rest, seen: mergeSeen(undefined, { ids: seen, sources: Array.isArray(sources) ? sources : [] }) };
+    }
+    return stored;
   };
   // Runs `change` on the latest stored state at `key` (the active library when
   // omitted) and saves what it returns.
@@ -48,7 +56,7 @@ export function createLibrary({ storage, now = () => Date.now(), onChange = () =
   const view = (state, syncSettings) => ({
     saved: savedPosts(state),
     seen: state.seen ?? { ids: [], sources: [] },
-    recommendations: state.recommendations ?? false,
+    recommendations: state.recommendations ?? null,
     sync: syncSettings && state.sync
       ? { enabled: true, account: syncSettings.account, environment: syncSettings.environment, pending: pendingCount(state), lastSync: state.sync.lastSync }
       : { enabled: false },

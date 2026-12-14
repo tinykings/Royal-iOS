@@ -1,7 +1,7 @@
 // Royal Saved's page: sign in with Apple, show the saved posts, play videos, unsave.
 // Storage, sign-in and sync are in site.mjs; posts render as in iOS Saved.
 import { createSite, describeCloudKitError, CloudKitError, takeCallback } from "./site.mjs";
-import { normalizePreferences, opensComments, PREFERENCES_KEY } from "./shared/preferences.mjs";
+import { SYNC_SETTINGS_KEY } from "./shared/store.mjs";
 import { homePosts, splitHome } from "./shared/home.mjs";
 import { providers, problem, request } from "./shared/feeds.mjs";
 
@@ -18,33 +18,12 @@ function showNotice(text) { notice.textContent = text ?? ""; notice.hidden = !te
 let site;
 try {
   // Throws when the browser blocks site data for this page.
-  localStorage.getItem(PREFERENCES_KEY);
+  localStorage.getItem(SYNC_SETTINGS_KEY);
   site = createSite({ storage: localStorage, pending: sessionStorage, locks: navigator.locks });
 } catch {
   showNotice("Royal needs this browser to allow site data (cookies and storage) for royal.tinyk.ing.");
   throw new Error("Storage unavailable.");
 }
-
-// --- Preferences: a few of iOS's Settings, for this browser only. ---
-const readPreferences = () => { try { return normalizePreferences(JSON.parse(localStorage.getItem(PREFERENCES_KEY))); } catch { return normalizePreferences(null); } };
-let preferences = readPreferences();
-const settingsForm = $("#settings-form");
-function showPreferences() {
-  for (const field of settingsForm.elements) {
-    if (!(field.name in preferences)) continue;
-    if (field.type === "checkbox") field.checked = preferences[field.name];
-    else field.value = preferences[field.name];
-  }
-}
-settingsForm.addEventListener("submit", event => event.preventDefault());
-settingsForm.addEventListener("change", () => {
-  const changed = Object.fromEntries([...settingsForm.elements].filter(field => field.name)
-    .map(field => [field.name, field.type === "checkbox" ? field.checked : field.value]));
-  preferences = normalizePreferences({ ...preferences, ...changed });
-  try { localStorage.setItem(PREFERENCES_KEY, JSON.stringify(preferences)); } catch {}
-  render();
-});
-showPreferences();
 
 // --- Formatting, as in iOS PostRow. ---
 const AGE_UNITS = [[31536000, "y"], [2592000, "mo"], [604800, "w"], [86400, "d"], [3600, "h"], [60, "m"]];
@@ -61,7 +40,6 @@ function published(post) {
 const compact = new Intl.NumberFormat(undefined, { notation: "compact", maximumFractionDigits: 1 });
 const count = (value, noun) => `${compact.format(value)} ${noun}${value === 1 ? "" : "s"}`;
 const when = ms => new Date(ms).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" });
-const host = url => { try { return new URL(url).hostname.replace(/^www\./, ""); } catch { return null; } };
 
 // Titles and labels come from Reddit and YouTube users, so everything is built as
 // DOM nodes with textContent; nothing is ever parsed as HTML.
@@ -125,7 +103,7 @@ $("#player-close").addEventListener("click", () => {
   render();
 });
 function playsHere(anchor, post) {
-  if (!post.videoId || preferences.youtubePlayback !== "inApp") return;
+  if (!post.videoId) return;
   anchor.addEventListener("click", event => {
     if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
     event.preventDefault();
@@ -135,7 +113,7 @@ function playsHere(anchor, post) {
 
 const revealedNSFW = new Set();
 function blursNSFW(anchor, post) {
-  if (!post.nsfw || !preferences.blurNSFW || revealedNSFW.has(post.id)) return;
+  if (!post.nsfw || revealedNSFW.has(post.id)) return;
   anchor.classList.add("nsfw");
   anchor.title = "Click to show";
   anchor.addEventListener("click", event => {
@@ -151,8 +129,7 @@ function blursNSFW(anchor, post) {
 // Posts are cards with a large image above the text. While a video plays, they turn
 // into rows with a small thumbnail, so more of the list fits beside the player.
 function renderPost(post, saved) {
-  const comments = opensComments(post, preferences);
-  const href = comments ? post.commentsUrl : post.url;
+  const href = post.url;
   const card = playingID === null;
   const item = element("li", `post ${card ? "card" : "row"}${post.videoId ? " video" : ""}`);
   item.dataset.postId = post.id;
@@ -172,9 +149,8 @@ function renderPost(post, saved) {
     post.created != null ? since(post.created) : published(post), post.nsfw && "NSFW"].filter(Boolean).join(" · "));
   const other = post.commentsUrl !== post.url;
   if (post.comments != null) {
-    text.append(" · ", other && !comments ? link(post.commentsUrl, count(post.comments, "comment")) : count(post.comments, "comment"));
+    text.append(" · ", other ? link(post.commentsUrl, count(post.comments, "comment")) : count(post.comments, "comment"));
   }
-  if (other && comments) text.append(" · ", link(post.url, host(post.url) === post.label ? "link" : host(post.url) ?? "link"));
   meta.append(text);
   body.append(meta);
   item.append(body);
@@ -347,8 +323,6 @@ function showFeed(saved) {
       ? `${home.newCount} new · ${home.rows.length} posts · ${when(home.history.time)}`
       : "Refresh to load Home from this Chrome profile.";
   }
-  $("#recommendations").hidden = tabs.hidden;
-  $("#recommendations").textContent = `Include recommendations · ${current.recommendations ? "On" : "Off"} · Set in Royal on iPhone`;
   const warning = $("#feed-problem");
   warning.hidden = !browsing || !warnings.length;
   warning.textContent = [...new Set(warnings)].join(" ");
@@ -357,8 +331,8 @@ function showFeed(saved) {
   // A CloudKit pass must not rebuild the rows under the reader.
   const savedKey = JSON.stringify(saved);
   if (rendered.feed === feed && rendered.home === home && rendered.savedKey === savedKey
-    && rendered.preferences === preferences && rendered.playingID === playingID) return;
-  rendered = { feed, home, savedKey, preferences, playingID };
+    && rendered.playingID === playingID) return;
+  rendered = { feed, home, savedKey, playingID };
   const ids = new Set(saved.map(post => post.id));
   const posts = browsing ? home?.rows ?? [] : saved;
   const rows = posts.map(post => renderPost(post, ids.has(post.id)));
@@ -376,15 +350,12 @@ function render() {
   if (!current) return;
   const signedIn = current.signedIn;
   const synced = current.sync?.enabled;
-  // Until the first sign-in, the button to sign in sits under the intro, and the
-  // settings stay hidden; after that the header's button signs out or in again.
   const firstVisit = !(synced || signedIn);
   const account = $("#account");
   account.textContent = signedIn ? "Sign out" : "Sign in again";
   account.classList.toggle("secondary", signedIn);
   account.hidden = firstVisit;
   $("#intro").hidden = !firstVisit;
-  $("#settings-panel").hidden = firstVisit;
   showFeed(current.saved);
   const status = $("#sync-status");
   if (!synced) status.textContent = "";
@@ -481,7 +452,6 @@ $("#sign-in").addEventListener("click", onAccount);
 
 // Other Royal Saved tabs in this browser follow along.
 addEventListener("storage", event => {
-  if (event.key === PREFERENCES_KEY) { preferences = readPreferences(); showPreferences(); render(); return; }
   if (event.key === null || event.key.startsWith("royal")) site.view().then(view => apply(view, { message: lastMessage }));
 });
 // Check for new saves when the page comes back into view, and every two minutes
