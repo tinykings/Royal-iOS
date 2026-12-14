@@ -124,7 +124,11 @@ export function createSite({ storage, pending, locks, fetcher, config = SITE_CLO
   return {
     set onLocalChange(callback) { onLocalChange = callback; },
     view: () => exclusive(view),
-    setSaved: (post, saved) => exclusive(async () => { await library.setSaved(post, saved); return view(); }),
+    setSaved: (post, saved, expectedAccount) => exclusive(async () => {
+      if (expectedAccount && (await library.settings())?.account !== expectedAccount) return view();
+      await library.setSaved(post, saved);
+      return view();
+    }),
     sync: () => exclusive(syncNow),
 
     // Returns Apple's sign-in address to go to. Throws when CloudKit refuses for

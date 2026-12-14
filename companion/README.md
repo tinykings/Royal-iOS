@@ -1,0 +1,45 @@
+# Royal Companion for desktop Chrome
+
+This unpacked Manifest V3 extension adds Reddit Mix and YouTube Subscriptions to
+[Royal Saved](https://royal.tinyk.ing/saved/). It uses the current Chrome profile.
+The Apple Account for saves and the provider accounts used for feeds are separate.
+Check which accounts are active before saving, especially on a shared computer.
+
+## Try the provider connection
+
+1. From the repository root run `node companion/build.mjs` with Node 22 or later.
+2. In Chrome open `chrome://extensions`, turn on Developer mode, choose **Load
+   unpacked** and select **build/royal-companion**. After code changes, rebuild
+   and use Chrome's Reload button on the extension.
+3. Sign in to Reddit or YouTube in a normal tab and finish any consent prompts.
+4. Open Royal Companion from Chrome's Extensions menu. Enable each wanted site
+   and accept Chrome's access prompt. **Test** fetches up to 100 posts and reports
+   a count without sending anything to Royal Saved. This works before publication.
+   Compare signed-in and signed-out results and try with third-party cookies
+   blocked. Access depends on Chrome settings and provider responses.
+5. Disable a site in the popup to revoke its access. Reload Royal Saved to clear
+   posts already displayed in that tab. Disabling access does not sign you out
+   of the provider or remove posts you saved to iCloud.
+
+## Try the website after deployment
+
+Reload Royal Saved and sign in with the same Apple Account used by the production
+iOS app. Choose **Home** and **Refresh** for a combined feed, or refresh a source
+individually. The active tab holds feed results in memory. Use the heart to save
+a post, check it on iPhone, then unsave on iPhone and bring the website back to
+the foreground. Also check that disabling the extension and reloading leaves Saved
+usable. The existing Pages workflow includes the new module under saved/shared/.
+Localhost is intentionally outside the extension's allowlist and Apple callback.
+
+This first version syncs saves and unsaves only. It doesn't update iOS seen history,
+sync RSS subscriptions or fetch recommendations. Older YouTube pages may fail to
+load even when the first page works. Provider data formats can change.
+
+## Boundaries
+
+The extension bundles the repository's sources.js and post validator. Its worker
+accepts only status and fixed provider reads from the top-level Royal Saved page.
+It uses the browser's credentialed fetch, with no cookies API, content scripts,
+arbitrary URL requests, Apple token or persistent feed storage. The manifest's
+public key gives unpacked builds a stable ID. Recheck the ID before distributing
+a store build. Run `node --test` at the repository root for mocked checks.

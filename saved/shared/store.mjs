@@ -48,7 +48,7 @@ export function createLibrary({ storage, now = () => Date.now(), onChange = () =
   const view = (state, syncSettings) => ({
     saved: savedPosts(state),
     sync: syncSettings && state.sync
-      ? { enabled: true, environment: syncSettings.environment, pending: pendingCount(state), lastSync: state.sync.lastSync }
+      ? { enabled: true, account: syncSettings.account, environment: syncSettings.environment, pending: pendingCount(state), lastSync: state.sync.lastSync }
       : { enabled: false },
   });
   const currentView = async () => {

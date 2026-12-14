@@ -208,7 +208,9 @@ test("YouTube subscriptions load further pages to the limit, signed for the page
     assert.equal(requests.length, 5);
     globalThis.fetch = async (url, init = {}) => init.method === "POST" ? { ok: false, status: 500 }
       : { ok: true, url, text: async () => page({ items: [video(), more("first")] }) };
-    assert.equal((await fetchYouTube(100)).length, 1);
+    let partial = false;
+    assert.equal((await fetchYouTube(100, { onPartial: () => { partial = true; } })).length, 1);
+    assert.equal(partial, true);
     // Home doesn't page.
     requests.length = 0;
     globalThis.fetch = async (url, init = {}) => { requests.push(init); return { ok: true, url, text: async () => page({ items: [video(), more("first")] }) }; };

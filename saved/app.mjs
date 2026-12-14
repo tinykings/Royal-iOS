@@ -2,6 +2,7 @@
 // Storage, sign-in and sync are in site.mjs; posts render as in iOS Saved.
 import { createSite, describeCloudKitError, CloudKitError, takeCallback } from "./site.mjs";
 import { normalizePreferences, opensComments, PREFERENCES_KEY } from "./shared/preferences.mjs";
+import { mix, providers, problem, request } from "./shared/feeds.mjs";
 
 const main = document.querySelector("main");
 // Inside another site's frame, stay hidden, so nobody can trick clicks on Unsave
@@ -147,7 +148,7 @@ function blursNSFW(anchor, post) {
 
 // Posts are cards with a large image above the text. While a video plays, they turn
 // into rows with a small thumbnail, so more of the list fits beside the player.
-function renderPost(post) {
+function renderPost(post, saved) {
   const comments = opensComments(post, preferences);
   const href = comments ? post.commentsUrl : post.url;
   const card = playingID === null;
@@ -209,10 +210,10 @@ function renderPost(post) {
 
   const save = element("button", "save");
   save.append(heart());
-  save.setAttribute("aria-pressed", "true");
-  save.title = "Unsave";
-  save.setAttribute("aria-label", `Unsave ${post.title}`);
-  save.addEventListener("click", () => unsave(post, save));
+  save.setAttribute("aria-pressed", String(saved));
+  save.title = saved ? "Unsave" : "Save";
+  save.setAttribute("aria-label", `${save.title} ${post.title}`);
+  save.addEventListener("click", () => changeSaved(post, !saved, save));
   item.append(save);
   return item;
 }
@@ -220,6 +221,67 @@ function renderPost(post) {
 // --- State and rendering ---
 let current = null; // the last view from site.mjs
 let lastMessage = null;
+
+// Keep personalized feeds in this tab only. Saved remains the landing view.
+let connected = false, feed = "saved", results = {}, refreshing = false, session = 0;
+const sourcesFor = tab => tab === "home" ? Object.keys(providers) : [tab];
+const tabs = $("#feeds");
+const refresh = $("#refresh");
+
+tabs.addEventListener("click", event => {
+  const tab = event.target.dataset.feed;
+  if (!tab) return;
+  feed = tab;
+  render();
+  window.scrollTo(0, 0);
+});
+
+refresh.addEventListener("click", async () => {
+  if (refreshing || feed === "saved") return;
+  const generation = session;
+  refreshing = true;
+  render();
+  const updates = await Promise.all(sourcesFor(feed).map(async source => {
+    const result = await request(source);
+    return [source, { ...result, time: Date.now() }];
+  }));
+  if (generation !== session) return;
+  Object.assign(results, Object.fromEntries(updates));
+  refreshing = false;
+  render();
+});
+
+function showFeed(saved) {
+  const browsing = feed !== "saved";
+  tabs.hidden = !connected || !current.signedIn || !current.sync.enabled;
+  for (const button of tabs.children) button.setAttribute("aria-pressed", String(button.dataset.feed === feed));
+  refresh.hidden = !browsing;
+  refresh.disabled = refreshing;
+  refresh.textContent = refreshing ? "Refreshing…" : "Refresh";
+  let posts = saved;
+  let status = !current.sync.enabled ? "" : saved.length ? `${saved.length} saved` : "Nothing saved yet. Save posts with ♥ in Royal.";
+  const warnings = [];
+  if (browsing) {
+    const sources = sourcesFor(feed);
+    const lists = [];
+    for (const source of sources) {
+      const result = results[source];
+      if (result?.error || result?.partial) warnings.push(problem(source, result.error ?? "partial"));
+      if (result?.posts) lists.push(result.posts);
+    }
+    posts = mix(lists);
+    const label = { home: "Home", reddit: "Reddit Mix", youtube: "YouTube Subscriptions" }[feed];
+    status = refreshing ? `Refreshing feeds…` : lists.length
+      ? `${label} · ${posts.length} posts · ${when(Math.max(...sources.map(source => results[source]?.time ?? 0)))}`
+      : `${label} · Select Refresh to load posts from this Chrome profile.`;
+  }
+  const warning = $("#feed-problem");
+  warning.hidden = !warnings.length;
+  warning.textContent = [...new Set(warnings)].join(" ");
+  const ids = new Set(saved.map(post => post.id));
+  $("#saved-list").replaceChildren(...posts.map(post => renderPost(post, ids.has(post.id))));
+  $("#saved-status").textContent = status;
+}
 
 function render() {
   if (!current) return;
@@ -234,9 +296,7 @@ function render() {
   account.hidden = firstVisit;
   $("#intro").hidden = !firstVisit;
   $("#settings-panel").hidden = firstVisit;
-  const saved = current.saved;
-  $("#saved-list").replaceChildren(...saved.map(renderPost));
-  $("#saved-status").textContent = !synced ? "" : saved.length ? `${saved.length} saved` : "Nothing saved yet. Save posts with ♥ in Royal on iPhone.";
+  showFeed(current.saved);
   const status = $("#sync-status");
   if (!synced) status.textContent = "";
   else {
@@ -248,6 +308,20 @@ function render() {
 }
 
 function apply(result, { message } = {}) {
+  if (current && (current.sync.account !== result.sync.account || (current.signedIn && !result.signedIn))) {
+    session++;
+    results = {};
+    refreshing = false;
+    feed = "saved";
+    undoPost = null;
+    $("#undo").hidden = true;
+    revealedNSFW.clear();
+    playingID = null;
+    player.hidden = true;
+    player.querySelector("iframe").src = "about:blank";
+    $("#player-title").textContent = $("#player-label").textContent = "";
+    $("#player-open").removeAttribute("href");
+  }
   current = result;
   lastMessage = message !== undefined ? message : result.message ?? null;
   render();
@@ -274,19 +348,21 @@ site.onLocalChange = () => scheduleSync();
 
 // Unsaving removes the post straight away, with Undo for a slip.
 let undoPost = null;
-async function unsave(post, button) {
+async function changeSaved(post, saved, button) {
   button.disabled = true;
-  apply(await site.setSaved(post, false), { message: null });
-  undoPost = post;
-  $("#undo-text").textContent = `Unsaved “${post.title.length > 60 ? `${post.title.slice(0, 57)}…` : post.title}”.`;
-  $("#undo").hidden = false;
+  const generation = session;
+  try {
+    apply(await site.setSaved(post, saved, current.sync.account), { message: null });
+    if (generation !== session) return;
+    undoPost = saved ? null : post;
+    $("#undo").hidden = saved;
+    if (!saved) $("#undo-text").textContent = `Unsaved “${post.title.length > 60 ? `${post.title.slice(0, 57)}…` : post.title}”.`;
+  } catch {
+    showNotice("Couldn't update Saved. Check browser storage and try again.");
+  } finally { button.disabled = false; }
 }
-$("#undo-button").addEventListener("click", async () => {
-  if (!undoPost) return;
-  const post = undoPost;
-  undoPost = null;
-  $("#undo").hidden = true;
-  apply(await site.setSaved(post, true), { message: null });
+$("#undo-button").addEventListener("click", event => {
+  if (undoPost) changeSaved(undoPost, true, event.currentTarget);
 });
 
 async function onAccount(event) {
@@ -328,6 +404,10 @@ setInterval(() => { if (document.visibilityState === "visible") syncNow(); }, 12
 const callback = takeCallback(location.href, { pending: sessionStorage });
 if (callback) history.replaceState(null, "", callback.cleanURL);
 apply(await site.view(), { message: null });
+request("status").then(result => {
+  connected = Boolean(result.connected);
+  if (connected) render();
+});
 if (callback?.token) {
   $("#sync-status").textContent = "Signing in…";
   apply(await site.finishSignIn(callback.token));

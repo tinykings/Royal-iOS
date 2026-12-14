@@ -478,7 +478,7 @@ async function fetchYouTubePage(path) {
   return response.text();
 }
 
-export async function fetchYouTube(limit, { feed = "subscriptions" } = {}) {
+export async function fetchYouTube(limit, { feed = "subscriptions", onPartial } = {}) {
   const path = YOUTUBE_FEEDS.get(feed);
   if (!path) throw new Error("Invalid YouTube feed");
   const html = await fetchYouTubePage(path);
@@ -488,7 +488,7 @@ export async function fetchYouTube(limit, { feed = "subscriptions" } = {}) {
   // Home's recommendations go on endlessly, and only the top matters there.
   for (let more = 0; feed === "subscriptions" && page.continuation && more < YOUTUBE_MORE_PAGES; more++) {
     let items;
-    try { items = await fetchYouTubeContinuation(html, page.continuation); } catch { break; }
+    try { items = await fetchYouTubeContinuation(html, page.continuation); } catch { onPartial?.(); break; }
     page = youTubeVideos(items, limit, page.posts);
   }
   return page.posts;

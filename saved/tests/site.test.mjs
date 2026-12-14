@@ -140,3 +140,19 @@ test("a different Apple Account than the one syncing pauses sync", async () => {
   const result = await b.site.sync();
   assert.match(result.message, /different Apple Account/);
 });
+
+test("a desktop feed save reaches another client and stale hearts cannot save to a different account", async () => {
+  const server = fakeCloudKit();
+  const desktop = browser(server), other = browser(server);
+  const view = await signIn(desktop, server, "desktop", "_a");
+  const video = { ...post("youtube", "yt_123"), channelId: "channel" };
+  await desktop.site.setSaved(video, true, view.sync.account);
+  assert.equal((await desktop.site.sync()).sync.pending, 0);
+  const synced = await signIn(other, server, "other", "_a");
+  assert.equal(synced.saved[0].channelId, "channel");
+  await desktop.site.signOut();
+  await signIn(desktop, server, "new", "_b");
+  const current = await desktop.site.setSaved(video, true, view.sync.account);
+  assert.deepEqual(current.saved, []);
+  assert.equal(current.sync.pending, 0);
+});
