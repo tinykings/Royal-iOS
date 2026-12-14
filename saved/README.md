@@ -5,8 +5,10 @@ iPhone. Sign in with Apple; there's no Royal
 server. Saved posts sync through Apple's CloudKit Web Services API with your private
 iCloud database, the same `RoyalSavedPost` records iOS writes
 ([sync schema](https://github.com/tinykings/Royal-iOS/blob/main/docs/sync-schema.md)).
-It never fetches Reddit or YouTube, and it only reads and writes saved-post records;
-the seen record iOS syncs is left alone.
+With the optional [Royal Companion](../companion/README.md), desktop Chrome users
+can refresh Reddit Mix and YouTube Subscriptions and save posts from either feed.
+The extension handles provider requests. The website only syncs saved-post records and
+leaves the iOS seen record alone.
 
 You can open a post, play a YouTube video on the page, and unsave (with Undo). An
 unsave syncs back to iOS as a tombstone, like everywhere else.
@@ -70,7 +72,7 @@ deployed to Production for iOS.
 ## When it syncs
 
 When the page opens, when it comes back into view, every two minutes while it's
-showing, and 1.5 s after an unsave. Tabs take turns with the library and CloudKit
+showing, and 1.5 s after a save or unsave. Tabs take turns with the library and CloudKit
 (Web Locks), and other open tabs redraw when one changes it. If Apple expires the
 sign-in, the list stays and changes stay pending until you sign in again.
 
