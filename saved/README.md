@@ -7,8 +7,10 @@ iCloud database, the same `RoyalSavedPost` records iOS writes
 ([sync schema](https://github.com/tinykings/Royal-iOS/blob/main/docs/sync-schema.md)).
 With the optional [Royal Companion](../companion/README.md), desktop Chrome users
 can refresh Reddit Mix and YouTube Subscriptions and save posts from either feed.
-The extension handles provider requests. The website only syncs saved-post records and
-leaves the iOS seen record alone.
+The extension handles provider requests. Home mixes both feeds and syncs shown
+post IDs with iOS. New items appear above the previous refresh divider. To include
+recommendations, turn on **Include recommendations** in Royal on iPhone, let it
+sync, then refresh Home. The web setting is read-only.
 
 You can open a post, play a YouTube video on the page, and unsave (with Undo). An
 unsave syncs back to iOS as a tombstone, like everywhere else.

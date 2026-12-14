@@ -46,7 +46,7 @@ async function signIn(b, server, token, user) {
   return b.site.finishSignIn(callback.token);
 }
 
-test("signing in shows the phone's saved posts, newest first, without seen or All records", async () => {
+test("signing in shows the phone's saved posts, newest first, with separate Home history", async () => {
   const server = fakeCloudKit();
   server.signIn("ios", "_u");
   await phone(server, "ios", [
@@ -61,7 +61,7 @@ test("signing in shows the phone's saved posts, newest first, without seen or Al
   assert.equal(result.signedIn, true);
   assert.deepEqual(result.saved.map(p => p.id), ["yt_new", "t3_old"]);
   const stored = [...b.storage.values.entries()].find(([key]) => key.startsWith("royalLibrary:"));
-  assert.equal(JSON.parse(stored[1]).seen, undefined);
+  assert.deepEqual(JSON.parse(stored[1]).seen, { ids: ["a"], sources: ["rss"] });
   assert.equal(b.storage.values.get(TOKEN_KEY), '"web"');
 });
 
@@ -155,4 +155,41 @@ test("a desktop feed save reaches another client and stale hearts cannot save to
   const current = await desktop.site.setSaved(video, true, view.sync.account);
   assert.deepEqual(current.saved, []);
   assert.equal(current.sync.pending, 0);
+});
+
+test("saved-only upgrades replay Home preferences and history, preserving pending saves", async () => {
+  const server = fakeCloudKit();
+  server.signIn("ios", "_u");
+  await phone(server, "ios", [
+    { recordName: "homePreferences", recordType: "RoyalAllSnapshot", fields: {
+      snapshot: str('{"includeRecommendations":true}'), schemaVersion: int(1) } },
+    { recordName: "seen", recordType: "RoyalSeen", fields: {
+      ids: str('["t3_ios"]'), sources: str('["reddit"]'), schemaVersion: int(1) } },
+  ]);
+  const b = browser(server);
+  await signIn(b, server, "web", "_u");
+  await b.site.setSaved(post("reddit", "t3_saved"), true);
+  const key = [...b.storage.values.keys()].find(key => key.startsWith("royalLibrary:"));
+  const legacy = JSON.parse(b.storage.getItem(key));
+  delete legacy.seen;
+  delete legacy.recommendations;
+  delete legacy.sync.homeEnabled;
+  delete legacy.sync.tags.seen;
+  b.storage.setItem(key, JSON.stringify(legacy));
+  const state = await b.site.sync();
+  assert.equal(state.recommendations, true);
+  assert.deepEqual(state.seen.ids, ["t3_ios"]);
+  assert.equal(state.saved[0].id, "t3_saved");
+  await b.site.noteHome([post("youtube", "yt_web")], "_u");
+  assert.equal((await b.site.sync()).sync.pending, 0);
+  const records = server.records("_u");
+  const fields = records.find(r => r.recordName === "seen").fields;
+  assert.deepEqual(JSON.parse(fields.ids.value), ["t3_ios", "yt_web"]);
+  assert.deepEqual(JSON.parse(fields.sources.value), ["reddit", "youtube"]);
+  const preferences = records.find(r => r.recordName === "homePreferences");
+  const api = new CloudKitClient(CONFIG, { fetcher: server.fetch, getToken: async () => "ios", setToken: async () => {} });
+  await api.modifySyncRecords([{ operationType: "update", record: { ...preferences, fields: {
+    snapshot: str('{"includeRecommendations":false}'), schemaVersion: int(1) } } }]);
+  assert.equal((await b.site.sync()).recommendations, false);
+  assert.equal((await b.site.noteHome([post("reddit", "wrong")], "_other")).sync.pending, 0);
 });

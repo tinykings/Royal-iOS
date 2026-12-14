@@ -56,7 +56,10 @@ final class FeedStore: ObservableObject {
     private var savedByID: [String: FeedPost] = [:]
     let savedSync: SavedSync
     @Published var includeRecommendations = UserDefaults.standard.bool(forKey: Preference.includeRecommendations) {
-        didSet { UserDefaults.standard.set(includeRecommendations, forKey: Preference.includeRecommendations) }
+        didSet {
+            UserDefaults.standard.set(includeRecommendations, forKey: Preference.includeRecommendations)
+            savedSync.setRecommendations(includeRecommendations)
+        }
     }
 
     var combinedKeys: [FeedKey] {
@@ -69,6 +72,9 @@ final class FeedStore: ObservableObject {
         indexSaved()
         savedSync.onChange = { [weak self] in self?.reloadSaved() }
         savedSync.onSeenChange = { [weak self] in self?.mergeSyncedSeen() }
+        savedSync.onRecommendations = { [weak self] enabled in
+            self?.includeRecommendations = enabled
+        }
         savedSync.localSeen = {
             let defaults = UserDefaults.standard
             return (defaults.stringArray(forKey: FeedStore.seenKey) ?? [], defaults.stringArray(forKey: FeedStore.sourcesKey) ?? [])

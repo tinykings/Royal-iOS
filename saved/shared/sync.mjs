@@ -1,8 +1,7 @@
 // CloudKit sync of the saved posts: wire format, merging remote changes, and
 // planning conditional writes. Pure functions over the library state; the caller
 // supplies CloudKit requests. The wire format is documented in
-// docs/sync-schema.md; iOS implements the same. Royal Saved only reads and writes
-// RoyalSavedPost records; iOS's RoyalSeen record is left alone.
+// docs/sync-schema.md; iOS implements the same. Home preferences are read-only on the web.
 //
 // Local intentions are kept as dirty marks in state.sync.dirty, stored with the
 // library, so they survive offline periods and page reloads and coalesce per
@@ -23,7 +22,7 @@ const PREFIX = "saved.";
 export const savedRecordName = postID => `${PREFIX}${postID}`;
 
 export function emptySync() {
-  return { rev: 0, syncToken: null, zoneReady: false, tags: {}, dirty: { saved: {} }, lastSync: null };
+  return { homeEnabled: true, rev: 0, syncToken: null, zoneReady: false, tags: {}, dirty: { saved: {} }, lastSync: null };
 }
 
 // --- Marking local intentions -------------------------------------------------
@@ -37,6 +36,7 @@ function bump(state) {
 export function markDirty(state, change) {
   if (!state.sync) return state;
   const { rev, sync } = bump(state);
+  if (change.seen) sync.dirty.seen = { rev };
   if (change.saved) sync.dirty.saved[change.saved] = { rev, mode: "set" };
   return { ...state, sync };
 }
@@ -53,7 +53,7 @@ export function startSync(localState) {
 export function pendingCount(state) {
   const dirty = state.sync?.dirty;
   if (!dirty) return 0;
-  return Object.keys(dirty.saved).length;
+  return Object.keys(dirty.saved).length + Number(Boolean(dirty.seen));
 }
 
 // --- Wire format ----------------------------------------------------------------
@@ -63,6 +63,10 @@ const int = value => ({ value, type: "INT64" });
 const ISO_DATE = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d{1,3})?Z$/;
 
 function recordFor(state, recordName) {
+  if (recordName === "seen") return { recordType: "RoyalSeen", fields: {
+    ids: str(JSON.stringify(state.seen.ids)), sources: str(JSON.stringify(state.seen.sources)),
+    schemaVersion: int(SCHEMA_VERSION),
+  } };
   const postID = recordName.slice(PREFIX.length);
   const entry = state.saved[postID];
   return { recordType: SAVED_RECORD_TYPE, fields: {
@@ -89,7 +93,17 @@ export function decodeRecord(record) {
 
 // --- Applying remote changes ------------------------------------------------------
 
-// Applies one page of records/changes. Records other than saved posts are skipped.
+export function mergeSeen(remote = { ids: [], sources: [] }, local = { ids: [], sources: [] }) {
+  const ids = [...new Set([...remote.ids, ...local.ids])].slice(-3000);
+  const sources = [...new Set([...remote.sources, ...local.sources].map(s => s === "hn" ? "rss" : s))]
+    .filter(s => ["reddit", "rss", "youtube"].includes(s));
+  const same = (a, b) => a.length === b.length && a.every((v, i) => v === b[i]);
+  return same(remote.ids, ids) && same(remote.sources, sources) ? remote : { ids, sources };
+}
+
+const strings = list => Array.isArray(list) && list.every(item => typeof item === "string");
+
+// Applies one page of records/changes.
 // Posts with pending local intentions keep the local value (and take the remote
 // change tag, so the push can succeed).
 export function applyRemoteChanges(state, records) {
@@ -97,6 +111,30 @@ export function applyRemoteChanges(state, records) {
   const { sync } = next;
   for (const record of records) {
     const name = record?.recordName;
+    if (name === "homePreferences") {
+      if (record.deleted) delete next.recommendations;
+      else if (record.recordType === "RoyalAllSnapshot" && field(record, "schemaVersion") === 1) {
+        const value = parse(field(record, "snapshot"))?.includeRecommendations;
+        if (typeof value === "boolean") next.recommendations = value;
+      }
+      continue;
+    }
+    if (name === "seen") {
+      if (record.deleted) {
+        delete sync.tags.seen;
+        delete sync.unsupportedSeen;
+        continue;
+      }
+      const ids = parse(field(record, "ids")), sources = parse(field(record, "sources"));
+      if (record.recordType !== "RoyalSeen" || field(record, "schemaVersion") !== 1 || !strings(ids) || !strings(sources)) {
+        sync.unsupportedSeen = true;
+        continue;
+      }
+      delete sync.unsupportedSeen;
+      sync.tags.seen = record.recordChangeTag;
+      next.seen = mergeSeen({ ids, sources }, next.seen);
+      continue;
+    }
     if (typeof name !== "string" || !name.startsWith(PREFIX)) continue;
     const postID = name.slice(PREFIX.length);
     if (record.deleted) {
@@ -125,6 +163,7 @@ export function planPush(state) {
   const { dirty, tags } = state.sync;
   const items = Object.entries(dirty.saved).filter(([postID]) => state.saved[postID])
     .map(([postID, mark]) => ({ name: savedRecordName(postID), mark, postID }));
+  if (dirty.seen && !state.sync.unsupportedSeen) items.push({ name: "seen", mark: dirty.seen });
   return items.map(({ name, mark, postID }) => ({
     postID, rev: mark.rev,
     operation: {
@@ -145,8 +184,10 @@ export function applyPushResults(state, plan, results) {
     const result = results[i] ?? {};
     const name = item.operation.record.recordName;
     const { postID } = item;
-    const mark = () => sync.dirty.saved[postID];
-    const clear = () => { delete sync.dirty.saved[postID]; };
+    const marks = name === "seen" ? sync.dirty : sync.dirty.saved;
+    const key = name === "seen" ? "seen" : postID;
+    const mark = () => marks[key];
+    const clear = () => { delete marks[key]; };
     if (!result.serverErrorCode && result.recordName === name && typeof result.recordChangeTag === "string") {
       sync.tags[name] = result.recordChangeTag;
       // Changed again while this push was in flight: keep it pending.

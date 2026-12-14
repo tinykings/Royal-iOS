@@ -3,7 +3,7 @@
 // changes; without sync, the local library is used. All updates are serialized,
 // so overlapping changes and a sync in flight can't lose one another.
 import { emptyState, savedPosts, setSaved } from "./library.mjs";
-import { markDirty, pendingCount } from "./sync.mjs";
+import { mergeSeen, markDirty, pendingCount } from "./sync.mjs";
 
 export const LIBRARY_KEY = "royalLibrary";
 export const SYNC_SETTINGS_KEY = "royalSyncSettings";
@@ -47,6 +47,8 @@ export function createLibrary({ storage, now = () => Date.now(), onChange = () =
 
   const view = (state, syncSettings) => ({
     saved: savedPosts(state),
+    seen: state.seen ?? { ids: [], sources: [] },
+    recommendations: state.recommendations ?? false,
     sync: syncSettings && state.sync
       ? { enabled: true, account: syncSettings.account, environment: syncSettings.environment, pending: pendingCount(state), lastSync: state.sync.lastSync }
       : { enabled: false },
@@ -59,6 +61,12 @@ export function createLibrary({ storage, now = () => Date.now(), onChange = () =
   return {
     settings,
     view: currentView,
+    async noteHome(posts) {
+      await userChange(state => {
+        const seen = mergeSeen(state.seen, { ids: posts.map(p => p.id), sources: posts.map(p => p.source) });
+        return seen === state.seen ? state : { ...state, seen };
+      }, { seen: true });
+    },
     async setSaved(post, saved) {
       const postID = post?.id;
       await userChange(state => setSaved(state, post, Boolean(saved), new Date(now())), { saved: postID });

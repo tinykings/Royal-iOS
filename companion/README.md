@@ -39,15 +39,20 @@ release unchanged.
 ## Try the website after deployment
 
 Reload Royal Saved and sign in with the same Apple Account used by the production
-iOS app. Choose **Home** and **Refresh** for a combined feed, or refresh a source
-individually. The active tab holds feed results in memory. Use the heart to save
+iOS app. Home loads both providers together. Click **Refresh** at the top and
+scroll up from the previous refresh divider for new items. The active tab holds feed results in memory. Use the heart to save
 a post, check it on iPhone, then unsave on iPhone and bring the website back to
 the foreground. Also check that disabling the extension and reloading leaves Saved
 usable. The existing Pages workflow includes the new module under saved/shared/.
 Localhost is intentionally outside the extension's allowlist and Apple callback.
 
-This first version syncs saves and unsaves only. It doesn't update iOS seen history,
-sync RSS subscriptions or fetch recommendations. Older YouTube pages may fail to
+Version 0.2.0 supports the **Include recommendations** setting from iPhone.
+Open an updated production iOS build once to publish the setting. Until then
+recommendations default to off. The website reads it on sync and applies it on
+refresh. The extension parses Reddit's server-rendered Home cards in an offscreen
+document and filters followed communities. If Reddit only sends a JavaScript
+shell, recommendations may be unavailable. Home history syncs across devices.
+RSS subscriptions remain on iOS. Older YouTube pages may fail to
 load even when the first page works. Provider data formats can change.
 
 ## Boundaries

@@ -1,8 +1,6 @@
 // Royal Saved: the website's storage, Apple sign-in and sync, without the page.
 // The CloudKit client, library and sync rules are in shared/ and follow
-// docs/sync-schema.md, so saves merge exactly as they do on iOS. This site only ever reads
-// and writes saved posts: other records are filtered out before they reach the library,
-// so it can never push them.
+// docs/sync-schema.md, so saves merge exactly as they do on iOS. Home preferences are read-only here.
 import { CloudKitClient, CloudKitError, ROYAL_CLOUDKIT, appleSignInURL, callbackToken, describeCloudKitError } from "./shared/cloudkit.mjs";
 import { accountLibraryKey, createLibrary, LIBRARY_KEY, SYNC_SETTINGS_KEY } from "./shared/store.mjs";
 import { startSync } from "./shared/sync.mjs";
@@ -36,22 +34,6 @@ export function webStore(storage) {
     },
     async set(entries) { for (const [key, value] of Object.entries(entries)) storage.setItem(key, JSON.stringify(value)); },
     async remove(key) { storage.removeItem(key); },
-  };
-}
-
-const isSavedRecord = record => typeof record?.recordName === "string" && record.recordName.startsWith("saved.");
-
-// The CloudKit client as the sync runner uses it, seeing only saved-post records.
-export function savedOnly(api) {
-  return {
-    config: api.config,
-    currentUser: () => api.currentUser(),
-    ensureSyncZone: () => api.ensureSyncZone(),
-    async zoneChanges(syncToken) {
-      const changes = await api.zoneChanges(syncToken);
-      return { ...changes, records: changes.records.filter(isSavedRecord) };
-    },
-    modifySyncRecords: operations => api.modifySyncRecords(operations),
   };
 }
 
@@ -108,7 +90,7 @@ export function createSite({ storage, pending, locks, fetcher, config = SITE_CLO
   async function syncNow() {
     let message, signInNeeded = false, ok = false;
     try {
-      const api = savedOnly(client());
+      const api = client();
       if (!(await getToken())) throw new CloudKitError("AUTHENTICATION_REQUIRED");
       if (!(await library.settings())) await useAccount(api);
       const result = await runSync({ api, library, now });
@@ -130,6 +112,12 @@ export function createSite({ storage, pending, locks, fetcher, config = SITE_CLO
       return view();
     }),
     sync: () => exclusive(syncNow),
+    noteHome: (posts, account) => exclusive(async () => {
+      if (account && (await library.settings())?.account === account && await getToken()) {
+        await library.noteHome(posts);
+      }
+      return view();
+    }),
 
     // Returns Apple's sign-in address to go to. Throws when CloudKit refuses for
     // another reason (such as a token not set up for this site).

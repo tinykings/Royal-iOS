@@ -1,7 +1,7 @@
 import CloudKit
 import Foundation
 
-// Syncs saved posts and seen posts between devices, and saved posts with Royal Saved on the web,
+// Syncs saves, Home history and the recommendation preference with Royal Saved and other devices,
 // through the RoyalSync zone of the private CloudKit database (docs/sync-schema.md).
 // Always on: it turns itself on for the Apple Account signed in to iCloud, and once
 // it has, the synced library is what the Saved tab shows. Until then (no account, or
@@ -33,6 +33,16 @@ final class SavedSync: ObservableObject {
     var onChange: (() -> Void)?
     // Called when seen ids arrived from another device.
     var onSeenChange: (() -> Void)?
+    var onRecommendations: ((Bool) -> Void)?
+    nonisolated private static let homeName = "homePreferences"
+
+    func setRecommendations(_ enabled: Bool) {
+        guard isActive, library.homePreferences?.includeRecommendations != enabled else { return }
+        library.setRecommendations(enabled)
+        persist(now: true)
+        scheduleSync()
+    }
+
     // This device's All feed seen ids and sources, offered when sync turns on.
     var localSeen: (() -> (ids: [String], sources: [String]))?
 
@@ -121,6 +131,7 @@ final class SavedSync: ObservableObject {
             library.importLocal(SavedPostsStorage.load())
             if let local = localSeen?() { library.noteSeen(ids: local.ids, sources: local.sources) }
             settings = new
+            if let value = library.homePreferences { onRecommendations?(value.includeRecommendations) }
             verifiedAccount = true
             if let data = try? JSONEncoder().encode(new) { UserDefaults.standard.set(data, forKey: Self.settingsKey) }
             pendingEnable = false
@@ -257,8 +268,13 @@ final class SavedSync: ObservableObject {
         var pulled = 0, pushed = 0, failed = 0
         for _ in 0..<4 {
             pulled += try await pull(database)
-            let pending = library.pending.map { PushItem.saved(postID: $0.postID, rev: $0.rev) }
+            // Import this phone’s existing choice only if no device published one.
+            if library.homePreferences == nil {
+                library.setRecommendations(UserDefaults.standard.bool(forKey: Preference.includeRecommendations), importing: true)
+            }
+            var pending = library.pending.map { PushItem.saved(postID: $0.postID, rev: $0.rev) }
                 + (library.seenDirty.map { [PushItem.seen(rev: $0)] } ?? [])
+            if let rev = library.homeDirty { pending.append(.home(rev: rev)) }
             if pending.isEmpty { break }
             var retry = false
             for start in stride(from: 0, to: pending.count, by: 100) {
@@ -273,6 +289,12 @@ final class SavedSync: ObservableObject {
                         switch item {
                         case .saved(let postID, let rev):
                             library.pushSucceeded(postID: postID, rev: rev, systemFields: Self.archive(saved))
+                        case .home(let rev):
+                            library.homeSystemFields = Self.archive(saved)
+                            if library.homeDirty == rev {
+                                library.homeDirty = nil
+                                library.homeImport = false
+                            }
                         case .seen(let rev):
                             library.seenPushSucceeded(rev: rev, systemFields: Self.archive(saved))
                         }
@@ -305,11 +327,13 @@ final class SavedSync: ObservableObject {
     private enum PushItem {
         case saved(postID: String, rev: Int)
         case seen(rev: Int)
+        case home(rev: Int)
 
         var recordName: String {
             switch self {
             case .saved(let postID, _): SavedSyncCodec.recordName(postID)
             case .seen: SeenSyncCodec.recordName
+            case .home: SavedSync.homeName
             }
         }
     }
@@ -329,6 +353,11 @@ final class SavedSync: ObservableObject {
                     pulled += 1
                 }
                 for deletion in changes.deletions {
+                    if deletion.recordID.recordName == Self.homeName {
+                        library.homeSystemFields = nil
+                        if library.homeDirty == nil { library.homePreferences = nil }
+                        continue
+                    }
                     if deletion.recordID.zoneID == Self.zoneID && deletion.recordID.recordName == SeenSyncCodec.recordName {
                         library.applyRemoteSeenDeletion()
                         continue
@@ -354,6 +383,15 @@ final class SavedSync: ObservableObject {
     }
 
     private func apply(_ record: CKRecord) {
+        if record.recordID.recordName == Self.homeName, record.recordID.zoneID == Self.zoneID {
+            guard record.recordType == "RoyalAllSnapshot",
+                  (record["schemaVersion"] as? NSNumber)?.intValue == 1,
+                  let json = record["snapshot"] as? String,
+                  let value = try? JSONDecoder().decode(SavedSyncLibrary.HomePreferences.self, from: Data(json.utf8)) else { return }
+            library.applyHome(value, fields: Self.archive(record))
+            if library.homeDirty == nil { onRecommendations?(value.includeRecommendations) }
+            return
+        }
         if record.recordType == SeenSyncCodec.recordType, record.recordID.zoneID == Self.zoneID,
            record.recordID.recordName == SeenSyncCodec.recordName {
             let seen = SeenSyncCodec.decode(
@@ -379,6 +417,14 @@ final class SavedSync: ObservableObject {
     private func record(for item: PushItem) -> CKRecord? {
         switch item {
         case .saved(let postID, _): return record(for: postID)
+        case .home:
+            guard let value = library.homePreferences, let data = try? JSONEncoder().encode(value) else { return nil }
+            let id = CKRecord.ID(recordName: Self.homeName, zoneID: Self.zoneID)
+            let record = library.homeSystemFields.flatMap(Self.unarchiveRecord)
+                ?? CKRecord(recordType: "RoyalAllSnapshot", recordID: id)
+            record["snapshot"] = String(decoding: data, as: UTF8.self) as NSString
+            record["schemaVersion"] = NSNumber(value: 1)
+            return record
         case .seen:
             let id = CKRecord.ID(recordName: SeenSyncCodec.recordName, zoneID: Self.zoneID)
             let record = library.seenSystemFields.flatMap(Self.unarchiveRecord)
@@ -545,7 +591,7 @@ final class SavedSync: ObservableObject {
         case .notAuthenticated?, .accountTemporarilyUnavailable?:
             return ("iCloud needs your Apple Account password confirmed. Open Settings › Apple Account if it asks.", .later)
         case .unknownItem?, .invalidArguments?, .serverRejectedRequest?:
-            return ("CloudKit rejected the request (\(text)). The RoyalSavedPost or RoyalSeen record type may not be deployed to \(environment) yet; see docs/sync-schema.md.", .never)
+            return ("CloudKit rejected the request (\(text)). The RoyalSavedPost, RoyalSeen or RoyalAllSnapshot record type may not be deployed to \(environment) yet; see docs/sync-schema.md.", .never)
         default:
             break
         }

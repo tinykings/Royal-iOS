@@ -28,8 +28,8 @@ export async function request(action, runtime = globalThis.chrome?.runtime) {
       new Promise(resolve => { timer = setTimeout(() => resolve({ version: 1, error: "timeout" }), 45000); }),
     ]);
     if (result?.version === 1) {
-      if (action === "status") return { connected: true };
-      if (Array.isArray(result.posts)) return { posts: cleanPosts(action, result.posts), partial: result.partial === true };
+      if (action === "status") return { connected: true, recommendations: result.recommendations === true };
+      if (Array.isArray(result.posts)) return { posts: cleanPosts(action.replace(/Home$/, ""), result.posts), partial: result.partial === true };
       if (result.error) return { error: result.error };
     }
   } catch { /* Extension absent, disabled or updated. */ }
