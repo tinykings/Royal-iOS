@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { CloudKitClient } from "../shared/cloudkit.mjs";
 import { fakeCloudKit } from "./fake-cloudkit.mjs";
-import { SIGN_IN_STARTED_KEY, TOKEN_KEY, createSite, takeCallback } from "../site.mjs";
+import { SIGN_IN_STARTED_KEY, TOKEN_KEY, createSite, syncMessage, takeCallback } from "../site.mjs";
 
 const CONFIG = { container: "iCloud.com.tinykings.Royal", environment: "production", apiToken: "site-token" };
 const SITE = "https://royal.tinyk.ing/saved/";
@@ -192,4 +192,59 @@ test("saved-only upgrades replay Home preferences and history, preserving pendin
     snapshot: str('{"includeRecommendations":false}'), schemaVersion: int(1) } } }]);
   assert.equal((await b.site.sync()).recommendations, false);
   assert.equal((await b.site.noteHome([post("reddit", "wrong")], "_other")).sync.pending, 0);
+});
+
+test("older Royal Saved libraries with separate seen and sources arrays recover after a failed Home upgrade", async () => {
+  const server = fakeCloudKit();
+  const b = browser(server);
+  await signIn(b, server, "web", "_u");
+  await b.site.setSaved(post("reddit", "t3_pending"), true);
+  const key = [...b.storage.values.keys()].find(key => key.startsWith("royalLibrary:"));
+  const legacy = JSON.parse(b.storage.getItem(key));
+  // The failed upgrade already persisted homeEnabled and reset the cursor.
+  legacy.seen = [];
+  legacy.sources = [];
+  legacy.sync.syncToken = null;
+  b.storage.setItem(key, JSON.stringify(legacy));
+  server.signIn("phone", "_u");
+  await phone(server, "phone", [
+    { recordName: "seen", recordType: "RoyalSeen", fields: {
+      ids: str('["t3_phone"]'), sources: str('["reddit"]'), schemaVersion: int(1) } },
+    { recordName: "homePreferences", recordType: "RoyalAllSnapshot", fields: {
+      snapshot: str('{"includeRecommendations":true}'), schemaVersion: int(1) } },
+  ]);
+  const synced = await b.site.sync();
+  assert.equal(synced.message, null);
+  assert.deepEqual(synced.seen, { ids: ["t3_phone"], sources: ["reddit"] });
+  assert.equal(synced.recommendations, true);
+  assert.equal(synced.sync.pending, 0);
+  assert.ok(server.records("_u").some(record => record.recordName === "saved.t3_pending"));
+  assert.deepEqual(JSON.parse(b.storage.getItem(key)).seen, synced.seen);
+});
+
+test("legacy history survives Home refresh before sync and a missing iPhone setting differs from off", async () => {
+  const server = fakeCloudKit();
+  const b = browser(server);
+  await signIn(b, server, "web", "_u");
+  const key = [...b.storage.values.keys()].find(key => key.startsWith("royalLibrary:"));
+  const legacy = JSON.parse(b.storage.getItem(key));
+  legacy.seen = ["hn_1", "t3_old"];
+  legacy.sources = ["hn", "reddit"];
+  delete legacy.sync.homeEnabled;
+  b.storage.setItem(key, JSON.stringify(legacy));
+  const view = await b.site.view();
+  assert.equal(view.recommendations, null);
+  assert.deepEqual(view.seen, { ids: legacy.seen, sources: ["rss", "reddit"] });
+  await b.site.noteHome([post("youtube", "yt_new")], "_u");
+  assert.equal((await b.site.sync()).sync.pending, 0);
+  const history = server.records("_u").find(record => record.recordName === "seen");
+  assert.deepEqual(JSON.parse(history.fields.ids.value), ["hn_1", "t3_old", "yt_new"]);
+  assert.deepEqual(JSON.parse(history.fields.sources.value), ["rss", "reddit", "youtube"]);
+});
+
+test("local sync errors identify the failure without disclosing exception details", () => {
+  assert.match(syncMessage({ name: "QuotaExceededError" }), /storage is full/);
+  assert.match(syncMessage(new TypeError("private data")), /TypeError/);
+  assert.doesNotMatch(syncMessage(new TypeError("private data")), /private data/);
+  assert.doesNotMatch(syncMessage({ name: "private data" }), /private data/);
 });

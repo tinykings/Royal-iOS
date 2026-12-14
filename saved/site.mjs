@@ -61,7 +61,10 @@ export function syncMessage(error) {
   if (error instanceof SyncPausedError) return `Sync paused: ${error.message}`;
   if (error instanceof CloudKitError && SIGN_IN_CODES.includes(error.code)) return "Sign in again to keep syncing. Changes stay pending.";
   if (error instanceof CloudKitError) return `Sync failed: ${describeCloudKitError(error)} Changes stay pending.`;
-  return "Sync failed. Changes stay pending.";
+  if (error?.name === "QuotaExceededError") return "Browser storage is full. Changes stay pending. Free space and refresh Royal.";
+  // Never include raw exception text, URLs, tokens or post data in the banner.
+  const kind = ["TypeError", "RangeError", "SecurityError", "DataCloneError"].includes(error?.name) ? error.name : "unexpected error";
+  return `Royal couldn’t finish syncing in this browser (${kind}). Changes stay pending.`;
 }
 
 // `storage`: Web Storage for the library and token (localStorage).

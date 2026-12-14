@@ -348,7 +348,9 @@ function showFeed(saved) {
       : "Refresh to load Home from this Chrome profile.";
   }
   $("#recommendations").hidden = tabs.hidden;
-  $("#recommendations").textContent = `Include recommendations · ${current.recommendations ? "On" : "Off"} · Set in Royal on iPhone`;
+  $("#recommendations").textContent = current.recommendations == null
+    ? "Waiting for the recommendation setting. Open the latest Royal on iPhone to sync it, then refresh Home."
+    : `Include recommendations · ${current.recommendations ? "On" : "Off"} · Set in Royal on iPhone`;
   const warning = $("#feed-problem");
   warning.hidden = !browsing || !warnings.length;
   warning.textContent = [...new Set(warnings)].join(" ");
