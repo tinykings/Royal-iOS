@@ -88,7 +88,7 @@ test("saves and unsaves sync both ways; the last accepted intention wins a confl
   assert.deepEqual(decodeRecord(record).entry.post.id, "x");
 });
 
-test("records other than saved posts are left alone", async () => {
+test("saving a post alone does not write Home history", async () => {
   const server = fakeCloudKit();
   server.signIn("a", "_u");
   const a = device(server, { token: "a" });
@@ -143,4 +143,23 @@ test("a deleted zone is recreated and pending data pushed again", async () => {
   await a.library.setSaved(post("hn", "new"), true);
   await a.sync();
   assert.deepEqual(server.records("_u").map(r => r.recordName).sort(), ["saved.new"]);
+});
+
+test("concurrent Home refreshes retry a conflicting history write with both devices' posts", async () => {
+  const server = fakeCloudKit();
+  server.signIn("a", "_u"); server.signIn("b", "_u");
+  const a = device(server, { token: "a" }), b = device(server, { token: "b" });
+  await a.enable();
+  await b.enable();
+  await a.library.noteHome([post("reddit", "t3_a")]);
+  await b.library.noteHome([post("youtube", "yt_b")]);
+  const modify = a.api.modifySyncRecords.bind(a.api);
+  a.api.modifySyncRecords = async operations => {
+    a.api.modifySyncRecords = modify;
+    await b.sync();
+    return modify(operations);
+  };
+  assert.equal((await a.sync()).pending, 0);
+  await b.sync();
+  assert.deepEqual((await b.library.view()).seen, { ids: ["yt_b", "t3_a"], sources: ["youtube", "reddit"] });
 });

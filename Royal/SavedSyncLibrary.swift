@@ -49,7 +49,33 @@ struct SavedSyncLibrary: Codable {
     var seenDirty: Int?
     var seenSystemFields: Data?
 
-    var pendingCount: Int { dirty.count + (seenDirty == nil ? 0 : 1) }
+    // An independent record so older clients can safely keep writing RoyalSeen.
+    struct HomePreferences: Codable, Equatable {
+        var includeRecommendations: Bool
+    }
+    var homePreferences: HomePreferences?
+    var homeDirty: Int?
+    var homeImport = false
+    var homeSystemFields: Data?
+
+    mutating func setRecommendations(_ enabled: Bool, importing: Bool = false) {
+        guard homePreferences?.includeRecommendations != enabled else { return }
+        homePreferences = HomePreferences(includeRecommendations: enabled)
+        rev += 1
+        homeDirty = rev
+        homeImport = importing
+    }
+
+    mutating func applyHome(_ value: HomePreferences, fields: Data?) {
+        homeSystemFields = fields
+        if homeImport {
+            homeDirty = nil
+            homeImport = false
+        }
+        if homeDirty == nil { homePreferences = value }
+    }
+
+    var pendingCount: Int { dirty.count + (seenDirty == nil ? 0 : 1) + (homeDirty == nil ? 0 : 1) }
 
     init() {}
 
@@ -63,6 +89,10 @@ struct SavedSyncLibrary: Codable {
         zoneReady = try c.decode(Bool.self, forKey: .zoneReady)
         systemFields = try c.decode([String: Data].self, forKey: .systemFields)
         lastSync = try c.decodeIfPresent(Date.self, forKey: .lastSync)
+        homePreferences = try c.decodeIfPresent(HomePreferences.self, forKey: .homePreferences)
+        homeImport = try c.decodeIfPresent(Bool.self, forKey: .homeImport) ?? false
+        homeDirty = try c.decodeIfPresent(Int.self, forKey: .homeDirty)
+        homeSystemFields = try c.decodeIfPresent(Data.self, forKey: .homeSystemFields)
         seen = try c.decodeIfPresent([String].self, forKey: .seen) ?? []
         seenSources = try c.decodeIfPresent([String].self, forKey: .seenSources) ?? []
         seenDirty = try c.decodeIfPresent(Int.self, forKey: .seenDirty)
@@ -141,6 +171,8 @@ struct SavedSyncLibrary: Codable {
         zoneReady = false
         changeToken = nil
         systemFields = [:]
+        homeSystemFields = nil
+        if homePreferences != nil { rev += 1; homeDirty = rev }
         seenSystemFields = nil
         if !seen.isEmpty && seenDirty == nil {
             rev += 1

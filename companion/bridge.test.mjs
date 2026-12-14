@@ -16,7 +16,7 @@ test("the unpacked ID matches Royal Saved and only the two optional hosts are re
     .slice(0, 32).replace(/./g, digit => String.fromCharCode(97 + parseInt(digit, 16)));
   assert.equal(id, COMPANION_ID);
   assert.deepEqual(manifest.optional_host_permissions, Object.values(providers).map(p => p.origin));
-  assert.equal(manifest.permissions, undefined);
+  assert.deepEqual(manifest.permissions, ["offscreen"]);
   assert.equal(manifest.host_permissions, undefined);
   assert.deepEqual(manifest.externally_connectable.matches, ["https://royal.tinyk.ing/saved/*"]);
 });
@@ -37,7 +37,7 @@ test("unknown commands, old versions and denied hosts never start a fetch", asyn
   const handle = createBridge({ contains: async () => false }, () => calls++, () => calls++);
   for (const action of ["fetch", "constructor", ["youtube"], "__proto__"]) assert.equal(await handle(message(action)), null);
   assert.equal(await handle({ version: 2, action: "reddit" }), null);
-  assert.deepEqual(await handle(message("status")), { version: 1 });
+  assert.deepEqual(await handle(message("status")), { version: 1, recommendations: true });
   assert.equal((await handle(message("youtube"))).error, "permission");
   assert.equal(calls, 0);
 });
@@ -89,4 +89,18 @@ test("Home alternates providers, skips duplicate links and IDs and drains uneven
   const b = [{ ...post("d"), url: a[0].url }, post("e"), post("b"), post("f"), post("g")];
   assert.deepEqual(mix([a, b]).map(p => p.id), ["a", "e", "b", "f", "c", "g"]);
   assert.deepEqual(mix([[], a]), a);
+});
+
+test("recommendation reads use the matching provider permissions and Home feed", async () => {
+  const origins = [];
+  const handle = createBridge({ contains: async access => { origins.push(access.origins[0]); return true; } },
+    undefined, async (_, options) => {
+      assert.equal(options.feed, "home");
+      return [post("yt_video", "youtube")];
+    }, async () => [post("t3_card")]);
+  const runtime = { sendMessage: (_, msg) => handle(msg) };
+  assert.equal((await request("status", runtime)).recommendations, true);
+  assert.equal((await request("redditHome", runtime)).posts[0].id, "t3_card");
+  assert.equal((await request("youtubeHome", runtime)).posts[0].id, "yt_video");
+  assert.deepEqual(origins, [providers.reddit.origin, providers.reddit.origin, providers.youtube.origin, providers.youtube.origin]);
 });

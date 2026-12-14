@@ -2,7 +2,8 @@
 // Storage, sign-in and sync are in site.mjs; posts render as in iOS Saved.
 import { createSite, describeCloudKitError, CloudKitError, takeCallback } from "./site.mjs";
 import { normalizePreferences, opensComments, PREFERENCES_KEY } from "./shared/preferences.mjs";
-import { mix, providers, problem, request } from "./shared/feeds.mjs";
+import { homePosts, splitHome } from "./shared/home.mjs";
+import { providers, problem, request } from "./shared/feeds.mjs";
 
 const main = document.querySelector("main");
 // Inside another site's frame, stay hidden, so nobody can trick clicks on Unsave
@@ -105,6 +106,7 @@ const thumbnails = post => (post.videoId
 const player = $("#player");
 const header = $("header");
 new ResizeObserver(() => document.documentElement.style.setProperty("--header-height", `${header.offsetHeight}px`)).observe(header);
+new ResizeObserver(() => document.documentElement.style.setProperty("--player-height", `${player.offsetHeight}px`)).observe(player);
 let playingID = null;
 function play(post) {
   playingID = post.id;
@@ -166,7 +168,7 @@ function renderPost(post, saved) {
   mark.setAttribute("aria-hidden", "true");
   meta.append(mark);
   const text = element("span");
-  text.append([post.label || SOURCE_NAMES[post.source], post.score != null && count(post.score, "pt"),
+  text.append([post.recommended && "✦ Recommended", post.label || SOURCE_NAMES[post.source], post.score != null && count(post.score, "pt"),
     post.created != null ? since(post.created) : published(post), post.nsfw && "NSFW"].filter(Boolean).join(" · "));
   const other = post.commentsUrl !== post.url;
   if (post.comments != null) {
@@ -222,11 +224,12 @@ function renderPost(post, saved) {
 let current = null; // the last view from site.mjs
 let lastMessage = null;
 
-// Keep personalized feeds in this tab only. Saved remains the landing view.
-let connected = false, feed = "saved", results = {}, refreshing = false, session = 0;
-const sourcesFor = tab => tab === "home" ? Object.keys(providers) : [tab];
+// Feed contents stay in the tab. Only shown IDs and sources sync to iCloud.
+let companion = {}, feed = "saved", lists = {}, home = null, warnings = [];
+let refreshing = false, session = 0;
 const tabs = $("#feeds");
 const refresh = $("#refresh");
+const list = $("#saved-list");
 
 tabs.addEventListener("click", event => {
   const tab = event.target.dataset.feed;
@@ -234,53 +237,139 @@ tabs.addEventListener("click", event => {
   feed = tab;
   render();
   window.scrollTo(0, 0);
+  if (tab === "home" && home?.unrecorded) recordHome();
 });
 
-refresh.addEventListener("click", async () => {
-  if (refreshing || feed === "saved") return;
+async function recordHome() {
+  const generation = session;
+  const shown = home;
+  shown.unrecorded = false;
+  try {
+    const view = await site.noteHome(shown.rows, current.sync.account);
+    if (generation === session) apply(view, { message: lastMessage });
+  } catch {
+    shown.unrecorded = true;
+    if (generation === session) showNotice("Couldn't save Home history. Check browser storage and try again.");
+  }
+}
+
+function readingPosition() {
+  if (window.scrollY <= 2) return null;
+  const top = (player.hidden ? header : player).getBoundingClientRect().bottom;
+  const row = [...list.children].find(node => node.dataset.postId && node.getBoundingClientRect().bottom > top);
+  return row && { id: row.dataset.postId, y: row.getBoundingClientRect().top };
+}
+
+async function refreshHome(initial = false) {
+  if (refreshing || feed !== "home") return;
   const generation = session;
   refreshing = true;
   render();
-  const updates = await Promise.all(sourcesFor(feed).map(async source => {
-    const result = await request(source);
-    return [source, { ...result, time: Date.now() }];
-  }));
-  if (generation !== session) return;
-  Object.assign(results, Object.fromEntries(updates));
-  refreshing = false;
-  render();
-});
+  try {
+    // Start regular sources immediately. Give the phone's latest setting and
+    // seen history time to arrive before requesting personalized suggestions.
+    const load = async key => [key, await request(key)];
+    const regular = Promise.all(["reddit", "youtube"].map(load));
+    if (!initial) await Promise.race([syncNow(), new Promise(resolve => setTimeout(resolve, 4000))]);
+    if (generation !== session) return;
+    const recommendations = current.recommendations && companion.recommendations;
+    const extras = recommendations ? Promise.all(["redditHome", "youtubeHome"].map(load)) : [];
+    const updates = [...await regular, ...await extras];
+    if (generation !== session) return;
+    warnings = [];
+    if (current.recommendations && !companion.recommendations) {
+      warnings.push("Update Royal Companion to include recommendations from your iPhone settings.");
+    }
+    if (!recommendations) {
+      delete lists.redditHome;
+      delete lists.youtubeHome;
+    }
+    for (const [key, result] of updates) {
+      const source = key.replace(/Home$/, "");
+      if (result.error || result.partial) {
+        const issue = problem(source, result.error ?? "partial");
+        warnings.push(key.endsWith("Home") && result.error === "failed"
+          ? `${providers[source].name} recommendations couldn’t load.` : issue);
+      }
+      if (result.posts) lists[key] = result.posts;
+      else if (["permission", "login", "offline"].includes(result.error)) delete lists[key];
+    }
+    const posts = homePosts(lists, recommendations);
+    const hadRows = Boolean(home?.rows.length);
+    const active = feed === "home";
+    const anchor = active && readingPosition();
+    const atTop = active && window.scrollY <= 2;
+    const loaded = updates.some(([, result]) => result.posts);
+    if (!posts.length) home = null;
+    else if (loaded) {
+      home = splitHome(posts, lists.youtube ?? [], current.seen, home?.history);
+    } else if (home) {
+      const remaining = new Set(posts.map(post => post.id));
+      const count = home.rows.slice(0, home.newCount).filter(post => remaining.has(post.id)).length;
+      home.rows = home.rows.filter(post => remaining.has(post.id));
+      home.newCount = count;
+      if (!count || count === home.rows.length) home.divider = null;
+    }
+    rendered = {};
+    render();
+    const divider = list.querySelector(".divider");
+    if (loaded && atTop && hadRows && divider) divider.scrollIntoView({ block: "start" });
+    else if (anchor) {
+      const row = [...list.children].find(node => node.dataset.postId === anchor.id);
+      if (row) window.scrollBy(0, row.getBoundingClientRect().top - anchor.y);
+    }
+    if (home && loaded) {
+      home.unrecorded = true;
+      if (active) await recordHome();
+    }
+  } catch {
+    if (generation === session) lastMessage = "Couldn’t finish refreshing Home. Check browser storage and try again.";
+  } finally {
+    if (generation === session) {
+      refreshing = false;
+      render();
+    }
+  }
+}
+refresh.addEventListener("click", () => refreshHome());
 
+let rendered = {};
 function showFeed(saved) {
-  const browsing = feed !== "saved";
-  tabs.hidden = !connected || !current.signedIn || !current.sync.enabled;
+  const browsing = feed === "home";
+  tabs.hidden = !companion.connected || !current.signedIn || !current.sync.enabled;
   for (const button of tabs.children) button.setAttribute("aria-pressed", String(button.dataset.feed === feed));
   refresh.hidden = !browsing;
   refresh.disabled = refreshing;
   refresh.textContent = refreshing ? "Refreshing…" : "Refresh";
-  let posts = saved;
   let status = !current.sync.enabled ? "" : saved.length ? `${saved.length} saved` : "Nothing saved yet. Save posts with ♥ in Royal.";
-  const warnings = [];
   if (browsing) {
-    const sources = sourcesFor(feed);
-    const lists = [];
-    for (const source of sources) {
-      const result = results[source];
-      if (result?.error || result?.partial) warnings.push(problem(source, result.error ?? "partial"));
-      if (result?.posts) lists.push(result.posts);
-    }
-    posts = mix(lists);
-    const label = { home: "Home", reddit: "Reddit Mix", youtube: "YouTube Subscriptions" }[feed];
-    status = refreshing ? `Refreshing feeds…` : lists.length
-      ? `${label} · ${posts.length} posts · ${when(Math.max(...sources.map(source => results[source]?.time ?? 0)))}`
-      : `${label} · Select Refresh to load posts from this Chrome profile.`;
+    status = refreshing ? "Refreshing Home…" : home
+      ? `${home.newCount} new · ${home.rows.length} posts · ${when(home.history.time)}`
+      : "Refresh to load Home from this Chrome profile.";
   }
+  $("#recommendations").hidden = tabs.hidden;
+  $("#recommendations").textContent = `Include recommendations · ${current.recommendations ? "On" : "Off"} · Set in Royal on iPhone`;
   const warning = $("#feed-problem");
-  warning.hidden = !warnings.length;
+  warning.hidden = !browsing || !warnings.length;
   warning.textContent = [...new Set(warnings)].join(" ");
-  const ids = new Set(saved.map(post => post.id));
-  $("#saved-list").replaceChildren(...posts.map(post => renderPost(post, ids.has(post.id))));
   $("#saved-status").textContent = status;
+
+  // A CloudKit pass must not rebuild the rows under the reader.
+  const savedKey = JSON.stringify(saved);
+  if (rendered.feed === feed && rendered.home === home && rendered.savedKey === savedKey
+    && rendered.preferences === preferences && rendered.playingID === playingID) return;
+  rendered = { feed, home, savedKey, preferences, playingID };
+  const ids = new Set(saved.map(post => post.id));
+  const posts = browsing ? home?.rows ?? [] : saved;
+  const rows = posts.map(post => renderPost(post, ids.has(post.id)));
+  if (browsing && home?.divider) {
+    const divider = element("li", "divider");
+    const above = element("button", "secondary", `↑ ${home.newCount} new`);
+    above.addEventListener("click", () => window.scrollTo({ top: 0, behavior: "smooth" }));
+    divider.append(above, `Previous refresh · ${when(home.divider)}`);
+    rows.splice(home.newCount, 0, divider);
+  }
+  list.replaceChildren(...rows);
 }
 
 function render() {
@@ -310,7 +399,9 @@ function render() {
 function apply(result, { message } = {}) {
   if (current && (current.sync.account !== result.sync.account || (current.signedIn && !result.signedIn))) {
     session++;
-    results = {};
+    lists = {};
+    home = null;
+    warnings = [];
     refreshing = false;
     feed = "saved";
     undoPost = null;
@@ -404,10 +495,7 @@ setInterval(() => { if (document.visibilityState === "visible") syncNow(); }, 12
 const callback = takeCallback(location.href, { pending: sessionStorage });
 if (callback) history.replaceState(null, "", callback.cleanURL);
 apply(await site.view(), { message: null });
-request("status").then(result => {
-  connected = Boolean(result.connected);
-  if (connected) render();
-});
+const handshake = request("status");
 if (callback?.token) {
   $("#sync-status").textContent = "Signing in…";
   apply(await site.finishSignIn(callback.token));
@@ -415,4 +503,11 @@ if (callback?.token) {
 } else {
   await syncNow();
   if (callback?.refused) { lastMessage = "That sign-in didn't start on this page, so it was ignored. Sign in again."; render(); }
+}
+
+companion = await handshake;
+if (companion.connected && current.signedIn && current.sync.enabled) {
+  feed = "home";
+  render();
+  if (document.visibilityState === "visible") refreshHome(true);
 }

@@ -30,6 +30,7 @@ export function normalizePost(post) {
     image: httpURL(post.image), imageAspect: finite(post.imageAspect), videoId: text(post.videoId),
     published: text(post.published), publishedAt: finite(post.publishedAt),
     nsfw: typeof post.nsfw === "boolean" ? post.nsfw : null,
+    ...(post.recommended === true ? { recommended: true } : {}),
     ...(post.mediaImage == null ? {} : { mediaImage: httpURL(post.mediaImage) }),
     ...(post.mediaVideo == null ? {} : { mediaVideo: httpURL(post.mediaVideo) }),
     // The video's channel, kept so a save round-tripped through here loses nothing iOS uses.

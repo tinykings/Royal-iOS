@@ -157,3 +157,23 @@ final class SavedSyncLibraryTests: XCTestCase {
         XCTAssertEqual(save?.post.title, "Story")
     }
 }
+
+extension SavedSyncLibraryTests {
+    func testHomePreferenceSurvivesRelaunchAndConflicts() throws {
+        var library = SavedSyncLibrary()
+        library.setRecommendations(false, importing: true)
+        library.applyHome(.init(includeRecommendations: true), fields: Data([1]))
+        XCTAssertEqual(library.homePreferences?.includeRecommendations, true)
+        XCTAssertEqual(library.pendingCount, 0)
+        library.setRecommendations(false)
+        let data = try JSONEncoder().encode(library)
+        library = try JSONDecoder().decode(SavedSyncLibrary.self, from: data)
+        library.applyHome(.init(includeRecommendations: true), fields: Data([2]))
+        XCTAssertEqual(library.homePreferences?.includeRecommendations, false)
+        XCTAssertEqual(library.homeSystemFields, Data([2]))
+        XCTAssertEqual(library.pendingCount, 1)
+        library.zoneLost()
+        XCTAssertNil(library.homeSystemFields)
+        XCTAssertNotNil(library.homeDirty)
+    }
+}

@@ -1,10 +1,9 @@
 # Royal CloudKit sync schema (v1)
 
-Status: in use. iOS (`Royal/SavedSyncLibrary.swift`, `Royal/SavedSync.swift`,
-always on, with the Apple Account signed in to iCloud) implements **`RoyalSavedPost` and
-`RoyalSeen`** and ignores `RoyalAllSnapshot`. Royal Saved (`saved/shared/sync.mjs`) reads and
-writes only `RoyalSavedPost`, keeping every post key iOS uses (including `channelId`). `RoyalAllSnapshot` was written by the retired desktop
-extension; no current client writes it.
+iOS and Royal Saved sync `RoyalSavedPost` and `RoyalSeen` through the private
+CloudKit database. iOS also publishes the Home recommendation setting. The
+website reads this preference but never edits it. Existing Saved-only browser
+libraries replay the zone once to recover records their old cursor skipped.
 For Production the record types below must be created in Development and
 deployed (Production never creates them). Every client must read and write
 exactly this format.
@@ -64,7 +63,16 @@ An iOS All refresh syncs while the feeds load and waits up to 4 s for it before
 recording the refresh. Note that seen means *shown by All*, not read: a refresh on
 another device that nobody looked at still makes those posts not-new on iOS's next refresh.
 
-### `RoyalAllSnapshot`: single record `all`
+### Home preferences
+
+The record named `homePreferences` reuses the deployed `RoyalAllSnapshot` fields.
+Its `schemaVersion` is 1 and `snapshot` contains only JSON such as
+`{"includeRecommendations":true}`. It contains no feed items. iOS imports the
+current toggle when no remote choice exists. Explicit edits use conditional
+writes and survive conflicts. Desktop defaults to off until the first update,
+then applies the setting on the next Home refresh.
+
+### Legacy `RoyalAllSnapshot` record `all`
 
 | | |
 |---|---|

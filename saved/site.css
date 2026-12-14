@@ -62,3 +62,12 @@ footer .account.secondary:hover { filter: none; border-color: var(--gold); backg
   #feeds { order: 1; justify-content: space-between; }
   #feeds button { padding: 6px 8px; font-size: 14px; }
 }
+
+#saved-list .divider {
+  scroll-margin-top: calc(var(--header-height, 60px) + 8px);
+  text-align: center;
+}
+.divider button { font-size: 13px; padding: 5px 12px; white-space: nowrap; }
+#player:not([hidden]) ~ #saved-list .divider {
+  scroll-margin-top: calc(var(--header-height, 60px) + var(--player-height, 0px) + 12px);
+}
