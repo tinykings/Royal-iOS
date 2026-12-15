@@ -1,6 +1,19 @@
 import { normalizePost } from "./library.mjs";
 import { mix } from "./feeds.mjs";
 
+// Regular sources can load during sync. The divider is frozen once calculated,
+// so even a slow pull must finish before we return posts for classification.
+export async function loadHomeSources(request, syncSettings) {
+  const load = async key => [key, await request(key)];
+  const regular = Promise.all(["reddit", "youtube"].map(load));
+  const settings = await syncSettings();
+  if (!settings) return null;
+  const { recommendations, urls, rss } = settings;
+  const extras = recommendations ? Promise.all(["redditHome", "youtubeHome"].map(load)) : [];
+  const articles = rss ? request("rss", undefined, urls) : null;
+  return { recommendations, urls, updates: [...await regular, ...await extras], resultRSS: await articles };
+}
+
 // Keep subscriptions ahead of duplicates from either recommendation feed.
 export function homePosts(lists, recommendations) {
   const regular = [lists.reddit ?? [], lists.rss ?? [], lists.youtube ?? []];

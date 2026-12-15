@@ -164,10 +164,28 @@ final class SavedSyncLibraryTests: XCTestCase {
 
     func testSeenKeepsTheNewestIDsUnderTheLimit() {
         let remote = (0..<SeenSyncCodec.limit).map { "r\($0)" }
-        let merged = SeenSyncCodec.merge(remote: remote, local: ["r5", "new"])
+        let merged = SeenSyncCodec.recentlyShown(remote, ["r5", "new"])
         XCTAssertEqual(merged.count, SeenSyncCodec.limit)
         XCTAssertEqual(merged.first, "r1")
         XCTAssertEqual(merged.last, "new")
+    }
+
+    func testFullSeenHistoryRenewsRepeatedPostsAndReplaysOnlyPendingChanges() throws {
+        let original = (0..<SeenSyncCodec.limit).map { "r\($0)" }
+        var library = SavedSyncLibrary()
+        library.applyRemoteSeen(ids: original, sources: ["reddit"], systemFields: nil)
+        library.noteSeen(ids: ["r0", "phone"], sources: ["reddit"], shown: true)
+        XCTAssertEqual(Array(library.seen.suffix(2)), ["r0", "phone"])
+        let data = try JSONEncoder().encode(library)
+        library = try JSONDecoder().decode(SavedSyncLibrary.self, from: data)
+        let desktop = Array(original.dropFirst(50)) + (0..<50).map { "web\($0)" }
+        library.applyRemoteSeen(ids: desktop, sources: ["reddit"], systemFields: nil)
+        XCTAssertEqual(library.seen, Array(desktop.dropFirst(2)) + ["r0", "phone"])
+        library.seenPushSucceeded(rev: try XCTUnwrap(library.seenDirty), systemFields: nil)
+        XCTAssertNil(library.pendingSeenIDs)
+        library.applyRemoteSeen(ids: desktop, sources: ["reddit"], systemFields: nil)
+        XCTAssertEqual(library.seen, desktop)
+        XCTAssertNil(library.seenDirty)
     }
 
     // MARK: Records

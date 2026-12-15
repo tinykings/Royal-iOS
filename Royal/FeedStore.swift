@@ -568,13 +568,13 @@ final class FeedStore: ObservableObject {
         let updatedVideos = storedVideos.filter { !videoSet.contains($0) } + videos
         defaults.set(Array(updatedVideos.suffix(Self.videosLimit)), forKey: Self.videosKey)
         defaults.set(Date(), forKey: Self.refreshedKey)
-        sendSeen()
+        sendSeen(shown: current)
     }
 
     // Offers this device's seen ids to sync with other devices, when it's on.
-    private func sendSeen() {
+    private func sendSeen(shown: [String]? = nil) {
         guard savedSync.isActive, let local = savedSync.localSeen?() else { return }
-        savedSync.noteSeen(ids: local.ids, sources: local.sources)
+        savedSync.noteSeen(ids: shown ?? local.ids, sources: local.sources, shown: shown != nil)
     }
 
     // Takes in what other devices' Home feeds have shown. It counts from the next refresh,
@@ -601,7 +601,7 @@ final class FeedStore: ObservableObject {
         let idSet = Set(ids)
         let stored = (defaults.stringArray(forKey: Self.seenKey) ?? []).filter { !idSet.contains($0) }
         defaults.set(Array((stored + ids).suffix(Self.seenLimit)), forKey: Self.seenKey)
-        sendSeen()
+        sendSeen(shown: ids)
     }
 
     // Splits Home into posts new since the previous refresh and those already seen.

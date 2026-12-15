@@ -66,8 +66,11 @@ record or retries a conflict as a user unsave.
 | `sources` | STRING, JSON array of sources that have had posts in All (`reddit`, `rss`, `youtube`; older clients send `hn` for `rss`) |
 | `schemaVersion` | INT64 |
 
-A grow-only set. Merge = union: remote order first, then local ids it lacks, then
-keep the newest 3000. Matches iOS `allFeedSeenIDs` / `allFeedSources`.
+Both clients move IDs shown again to the newest end before trimming to 3000.
+On a pull, cached IDs missing from CloudKit can fill unused space. Only posts
+shown locally and still pending upload can displace IDs in a full cloud history.
+Pending IDs persist locally across restarts and are replayed on conflicts.
+The web refresh waits for sync to finish before calculating the divider.
 
 iOS merges the remote set into `allFeedSeenIDs` / `allFeedSources` as it arrives,
 and sends its own after each All refresh and page loaded at the end of All. The merged set only takes effect at the next All

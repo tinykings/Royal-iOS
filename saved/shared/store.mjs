@@ -96,10 +96,11 @@ export function createLibrary({ storage, now = () => Date.now(), onChange = () =
       }, { rss });
     },
     async noteHome(posts) {
+      const ids = posts.map(p => p.id);
       await userChange(state => {
-        const seen = mergeSeen(state.seen, { ids: posts.map(p => p.id), sources: posts.map(p => p.source) });
+        const seen = mergeSeen(state.seen, { ids: [], sources: posts.map(p => p.source) }, ids);
         return seen === state.seen ? state : { ...state, seen };
-      }, { seen: true });
+      }, { seen: ids });
     },
     async setSaved(post, saved) {
       const postID = post?.id;

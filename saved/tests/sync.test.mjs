@@ -4,6 +4,7 @@ import { CloudKitClient } from "../shared/cloudkit.mjs";
 import { fakeCloudKit } from "./fake-cloudkit.mjs";
 import { createLibrary, LIBRARY_KEY, accountLibraryKey } from "../shared/store.mjs";
 import { decodeRecord, startSync } from "../shared/sync.mjs";
+import { splitHome } from "../shared/home.mjs";
 import { runSync, SyncPausedError } from "../shared/sync-runner.mjs";
 
 const CONFIG = { container: "iCloud.com.tinykings.Royal", environment: "development", apiToken: "public-token" };
@@ -147,6 +148,35 @@ test("a deleted zone is recreated and pending data pushed again", async () => {
   await a.library.setSaved(post("hn", "new"), true);
   await a.sync();
   assert.deepEqual(server.records("_u").map(r => r.recordName).sort(), ["saved.new"]);
+});
+
+test("a full history retains repeated phone posts and offline desktop changes across refreshes", async () => {
+  const server = fakeCloudKit();
+  server.signIn("a", "_u"); server.signIn("b", "_u");
+  const phone = device(server, { token: "a" }), desktop = device(server, { token: "b" });
+  await phone.enable();
+  const old = Array.from({ length: 3000 }, (_, i) => post("reddit", "old" + i));
+  await phone.library.noteHome(old);
+  await phone.sync();
+  await desktop.enable();
+  const offline = post("reddit", "offline");
+  await desktop.library.noteHome([offline]);
+
+  const repeated = old.slice(0, 43);
+  const arrivals = repeated.map((_, i) => post("reddit", "phone" + i));
+  await phone.library.noteHome([...repeated, ...arrivals]);
+  await phone.sync();
+  await desktop.sync();
+  const { seen } = await desktop.library.view();
+  assert.equal(seen.ids.length, 3000);
+  assert.ok(!seen.ids.includes("old43"), "evicted IDs stay evicted");
+  const fresh = post("reddit", "next");
+  const home = splitHome([fresh, ...repeated, ...arrivals, offline], [], seen, { time: 1000 }, 3601000);
+  assert.equal(home.newCount, 1);
+  assert.equal(home.rows[0].id, fresh.id);
+  await phone.sync();
+  assert.deepEqual((await phone.library.view()).seen, seen);
+  assert.equal((await desktop.sync()).pushed, 0);
 });
 
 test("concurrent Home refreshes retry a conflicting history write with both devices' posts", async () => {

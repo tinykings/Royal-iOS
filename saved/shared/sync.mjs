@@ -41,7 +41,11 @@ export function markDirty(state, change) {
     const edits = (sync.dirty.rss?.edits ?? []).filter(edit => edit.url !== change.rss.url);
     sync.dirty.rss = { rev, edits: [...edits, change.rss] };
   }
-  if (change.seen) sync.dirty.seen = { rev };
+  if (change.seen) {
+    const pending = sync.dirty.seen;
+    const previous = pending ? pending.ids ?? state.seen.ids : [];
+    sync.dirty.seen = { rev, ids: recentlyShown(previous, change.seen) };
+  }
   if (change.saved) sync.dirty.saved[change.saved] = { rev, mode: "set" };
   return { ...state, sync };
 }
@@ -116,8 +120,22 @@ export function decodeRecord(record) {
 
 // --- Applying remote changes ------------------------------------------------------
 
-export function mergeSeen(remote = { ids: [], sources: [] }, local = { ids: [], sources: [] }) {
-  const ids = [...new Set([...remote.ids, ...local.ids])].slice(-3000);
+const SEEN_LIMIT = 3000;
+
+// A repeat appearance renews an ID even when it was near eviction.
+function recentlyShown(history, shown) {
+  const recent = new Set(shown);
+  return [...history.filter(id => !recent.has(id)), ...recent].slice(-SEEN_LIMIT);
+}
+
+export function mergeSeen(remote = { ids: [], sources: [] }, local = { ids: [], sources: [] }, shown = []) {
+  // Fill spare room with cached IDs. Only unsent appearances can displace
+  // remote history, otherwise stale devices keep resurrecting evicted IDs.
+  const cloud = new Set(remote.ids);
+  const extra = [...new Set(local.ids)].filter(id => !cloud.has(id));
+  const spare = Math.max(0, SEEN_LIMIT - cloud.size);
+  const cached = spare ? extra.slice(-spare) : [];
+  const ids = recentlyShown([...cloud, ...cached], shown);
   const sources = [...new Set([...remote.sources, ...local.sources].map(s => s === "hn" ? "rss" : s))]
     .filter(s => ["reddit", "rss", "youtube"].includes(s));
   const same = (a, b) => a.length === b.length && a.every((v, i) => v === b[i]);
@@ -172,7 +190,11 @@ export function applyRemoteChanges(state, records) {
       }
       delete sync.unsupportedSeen;
       sync.tags.seen = record.recordChangeTag;
-      next.seen = mergeSeen({ ids, sources }, next.seen);
+      const pending = sync.dirty.seen;
+      const cloud = new Set(ids);
+      // Older pending writes only stored a revision.
+      const shown = pending ? pending.ids ?? next.seen.ids.filter(id => !cloud.has(id)) : [];
+      next.seen = mergeSeen({ ids, sources }, next.seen, shown);
       continue;
     }
     if (typeof name !== "string" || !name.startsWith(PREFIX)) continue;

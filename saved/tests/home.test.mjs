@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { splitHome, homePosts } from "../shared/home.mjs";
+import { splitHome, homePosts, loadHomeSources } from "../shared/home.mjs";
 import { mergeSeen } from "../shared/sync.mjs";
 
 const post = id => ({ id, url: "https://example.com/" + id, source: id.startsWith("y") ? "youtube" : "reddit" });
@@ -40,7 +40,43 @@ test("first load caps new items per source and honors iPhone history without a d
 
 test("seen merges are bounded and retain legacy RSS history", () => {
   const ids = Array.from({ length: 3000 }, (_, i) => String(i));
-  const merged = mergeSeen({ ids, sources: ["hn"] }, { ids: ["1", "x"], sources: ["reddit"] });
+  const merged = mergeSeen({ ids, sources: ["hn"] }, { ids: ["1", "x"], sources: ["reddit"] }, ["x"]);
   assert.deepEqual(merged.ids, [...ids.slice(1), "x"]);
   assert.deepEqual(merged.sources, ["rss", "reddit"]);
+});
+
+test("a stale desktop cannot evict posts just shown on the phone when both histories are full", () => {
+  const ids = Array.from({ length: 3000 }, (_, i) => "r" + i);
+  const desktop = { ids, sources: ["reddit"] };
+  const repeated = ids.slice(43, 86);
+  const shown = [...repeated, ...repeated.map(id => id + "_new")];
+  const phone = mergeSeen(desktop, { ids: shown, sources: ["reddit"] }, shown);
+  const pulled = mergeSeen(phone, desktop);
+  assert.deepEqual(pulled.ids, phone.ids);
+  assert.equal(splitHome(shown.map(post), [], pulled, previous, previous.time + 3600000).newCount, 0);
+});
+
+test("fast providers wait for a slow phone history pull before Home counts new posts", async t => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  let history = seen;
+  const requested = [];
+  const request = async key => {
+    requested.push(key);
+    return { posts: key === "reddit" ? [post("phone"), post("fresh")] : [] };
+  };
+  const loading = loadHomeSources(request, async () => {
+    await new Promise(resolve => setTimeout(resolve, 6000));
+    history = { ...seen, ids: [...seen.ids, "phone"] };
+    return { recommendations: true, urls: [] };
+  });
+  assert.deepEqual(requested, ["reddit", "youtube"]);
+  t.mock.timers.tick(5000);
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(requested.length, 2);
+  t.mock.timers.tick(1000);
+  const { updates, recommendations } = await loading;
+  const lists = Object.fromEntries(updates.map(([key, result]) => [key, result.posts]));
+  const result = splitHome(homePosts(lists, recommendations), [], history, previous);
+  assert.equal(result.newCount, 1);
+  assert.equal(result.rows[0].id, "fresh");
 });

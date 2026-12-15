@@ -2,7 +2,7 @@
 // Storage, sign-in and sync are in site.mjs; posts render as in iOS Saved.
 import { createSite, describeCloudKitError, CloudKitError, takeCallback } from "./site.mjs";
 import { SYNC_SETTINGS_KEY } from "./shared/store.mjs";
-import { homePosts, splitHome } from "./shared/home.mjs";
+import { loadHomeSources, homePosts, splitHome } from "./shared/home.mjs";
 import { feedAddress } from "./shared/rss.mjs";
 import { providers, problem, request } from "./shared/feeds.mjs";
 
@@ -320,20 +320,15 @@ async function refreshHome(initial = false) {
   refreshing = true;
   render();
   try {
-    // Start regular sources immediately. Give the phone's latest setting and
-    // seen history time to arrive before requesting personalized suggestions.
-    const load = async key => [key, await request(key)];
-    const regular = Promise.all(["reddit", "youtube"].map(load));
-    if (!initial) await Promise.race([syncNow(), new Promise(resolve => setTimeout(resolve, 4000))]);
-    if (generation !== session) return;
-    const recommendations = current.recommendations && companion.recommendations;
-    const extras = recommendations ? Promise.all(["redditHome", "youtubeHome"].map(load)) : [];
-    const urls = (current.rss?.feeds ?? []).map(item => item.url);
-    const rss = companion.rss ? request("rss", undefined, urls) : null;
-    rssNeedsRefresh = false;
-    const updates = [...await regular, ...await extras];
-    const resultRSS = await rss;
-    if (generation !== session) return;
+    const result = await loadHomeSources(request, async () => {
+      if (!initial) await syncNow();
+      if (generation !== session) return null;
+      rssNeedsRefresh = false;
+      return { recommendations: current.recommendations && companion.recommendations,
+        urls: (current.rss?.feeds ?? []).map(item => item.url), rss: companion.rss };
+    });
+    if (!result || generation !== session) return;
+    const { recommendations, urls, updates, resultRSS } = result;
     warnings = [];
     delete lists.rss;
     rssResults.clear();
@@ -352,7 +347,7 @@ async function refreshHome(initial = false) {
       if (resultRSS.results.some(result => result.error === "failed")) warnings.push("Check Settings for RSS feeds that failed to load.");
       const unique = new Map(articles.map(post => [post.id, post]));
       lists.rss = [...unique.values()].sort((a, b) => b.created - a.created).slice(0, 100);
-    } else if (rss && urls.length) warnings.push("Couldn’t load RSS. Check Royal Companion and refresh.");
+    } else if (companion.rss && urls.length) warnings.push("Couldn’t load RSS. Check Royal Companion and refresh.");
     if (current.recommendations && !companion.recommendations) {
       warnings.push("Update Royal Companion to include recommendations from your iPhone settings.");
     }

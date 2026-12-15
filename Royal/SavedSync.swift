@@ -10,8 +10,8 @@ import Foundation
 // shown on another device isn't new here at the next refresh. The All snapshot record
 // is left alone.
 //
-// It syncs when the app opens or returns to the foreground, about
-// 1.5 s after each change, and before an All refresh. There's no background timer.
+// It syncs on launch and foregrounding, before an All refresh, and as soon as
+// shown IDs change. Other changes wait about 1.5 s. There's no background timer.
 @MainActor
 final class SavedSync: ObservableObject {
     struct Settings: Codable, Equatable {
@@ -185,10 +185,10 @@ final class SavedSync: ObservableObject {
     }
 
     // What this device's All feed has shown; merged and sent.
-    func noteSeen(ids: [String], sources: [String]) {
-        guard isActive, library.noteSeen(ids: ids, sources: sources) else { return }
+    func noteSeen(ids: [String], sources: [String], shown: Bool) {
+        guard isActive, library.noteSeen(ids: ids, sources: sources, shown: shown) else { return }
         persist()
-        scheduleSync()
+        scheduleSync(after: 0)
     }
 
     // Waits, up to `timeout`, for a sync in progress to finish; returns at once if none is.

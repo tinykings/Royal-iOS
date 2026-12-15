@@ -14,7 +14,7 @@ import Foundation
 // - Unsaves are tombstones (isSaved 0), never deletions.
 // - An import (posts saved here before sync was on) never overwrites a remote record
 //   or tombstone.
-// - Seen is a grow-only set of post ids, merged by union.
+// - Seen keeps the latest 3000 IDs, replaying pending appearances after a pull.
 
 struct SyncedSave: Codable {
     var post: FeedPost
@@ -54,6 +54,8 @@ struct SavedSyncLibrary: Codable {
     var seenSources: [String] = []
     // The rev of a pending seen write, if any.
     var seenDirty: Int?
+    // Only these local appearances can displace IDs from a full remote history.
+    var pendingSeenIDs: [String]?
     var seenSystemFields: Data?
 
     // An independent record so older clients can safely keep writing RoyalSeen.
@@ -115,6 +117,7 @@ struct SavedSyncLibrary: Codable {
         seen = try c.decodeIfPresent([String].self, forKey: .seen) ?? []
         seenSources = try c.decodeIfPresent([String].self, forKey: .seenSources) ?? []
         seenDirty = try c.decodeIfPresent(Int.self, forKey: .seenDirty)
+        pendingSeenIDs = try c.decodeIfPresent([String].self, forKey: .pendingSeenIDs)
         seenSystemFields = try c.decodeIfPresent(Data.self, forKey: .seenSystemFields)
     }
 
@@ -223,10 +226,15 @@ struct SavedSyncLibrary: Codable {
     // What this device's All feed has shown (allFeedSeenIDs, allFeedSources), merged in.
     // Returns whether that added anything to send.
     @discardableResult
-    mutating func noteSeen(ids: [String], sources: [String]) -> Bool {
-        let merged = SeenSyncCodec.merge(remote: seen, local: ids)
+    mutating func noteSeen(ids: [String], sources: [String], shown: Bool = false) -> Bool {
+        // Startup imports the entire cache. Only a refresh renews existing IDs.
+        let known = Set(seen)
+        let recent = shown ? ids : ids.filter { !known.contains($0) }
+        let merged = SeenSyncCodec.recentlyShown(seen, recent)
         let mergedSources = SeenSyncCodec.union(seenSources, sources)
         guard merged != seen || mergedSources != seenSources else { return false }
+        let pending = pendingSeenIDs ?? (seenDirty == nil ? [] : seen)
+        pendingSeenIDs = SeenSyncCodec.recentlyShown(pending, recent)
         seen = merged
         seenSources = mergedSources
         rev += 1
@@ -239,13 +247,20 @@ struct SavedSyncLibrary: Codable {
     mutating func applyRemoteSeen(ids: [String]?, sources: [String]?, systemFields fields: Data?) {
         if let fields { seenSystemFields = fields }
         guard let ids, let sources else { return }
-        seen = SeenSyncCodec.merge(remote: ids, local: seen)
+        let remoteIDs = Set(ids), remoteSources = Set(sources)
+        // Older pending writes only stored a revision.
+        let pending = pendingSeenIDs ?? (seenDirty == nil ? [] : seen.filter { !remoteIDs.contains($0) })
+        let cached = SeenSyncCodec.merge(remote: ids, local: seen)
+        seen = SeenSyncCodec.recentlyShown(cached, pending)
         seenSources = SeenSyncCodec.union(sources, seenSources)
         // Local ids or sources the remote lacks still need sending.
-        let remoteIDs = Set(ids), remoteSources = Set(sources)
         if seenDirty == nil && (seen.contains { !remoteIDs.contains($0) } || seenSources.contains { !remoteSources.contains($0) }) {
             rev += 1
             seenDirty = rev
+        }
+        if seenDirty != nil {
+            let missing = seen.filter { !remoteIDs.contains($0) }
+            pendingSeenIDs = SeenSyncCodec.recentlyShown(missing, pending)
         }
     }
 
@@ -255,7 +270,10 @@ struct SavedSyncLibrary: Codable {
 
     mutating func seenPushSucceeded(rev pushedRev: Int, systemFields fields: Data?) {
         if let fields { seenSystemFields = fields }
-        if seenDirty == pushedRev { seenDirty = nil }
+        if seenDirty == pushedRev {
+            seenDirty = nil
+            pendingSeenIDs = nil
+        }
     }
 }
 
@@ -267,12 +285,18 @@ enum SeenSyncCodec {
     // "hn" is Hacker News, which RSS replaced; older clients still send it.
     static let knownSources = ["reddit", "rss", "hn", "youtube"]
 
-    // Union: remote order first, then local ids it lacks, keeping the newest `limit`.
+    static func recentlyShown(_ history: [String], _ shown: [String]) -> [String] {
+        var ids = Set<String>()
+        let recent = shown.filter { ids.insert($0).inserted }
+        return Array((history.filter { !ids.contains($0) } + recent).suffix(limit))
+    }
+
+    // Cached IDs can fill spare room, but must never evict newer cloud history.
     static func merge(remote: [String], local: [String]) -> [String] {
-        let remoteSet = Set(remote)
-        var added = Set<String>()
-        let extra = local.filter { !remoteSet.contains($0) && added.insert($0).inserted }
-        return Array((remote + extra).suffix(limit))
+        var ids = Set<String>()
+        let cloud = remote.filter { ids.insert($0).inserted }.suffix(limit)
+        let extra = local.filter { ids.insert($0).inserted }.suffix(limit - cloud.count)
+        return Array(cloud) + Array(extra)
     }
 
     // Known sources only, first seen first.
