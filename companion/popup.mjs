@@ -48,32 +48,65 @@ const rss = document.createElement("section");
 const heading = document.createElement("strong");
 heading.textContent = "RSS feeds";
 const hint = document.createElement("p");
-hint.textContent = rssHosts.length ? "Allow feed sites, then refresh Home. RSS requests omit cookies."
-  : "Refresh Home in Royal Saved to see your feed sites here.";
-rss.append(heading, hint);
+const allowAll = document.createElement("button");
+allowAll.textContent = "Allow all RSS feeds";
+allowAll.hidden = true;
+rss.append(heading, hint, allowAll);
 document.querySelector("#providers").append(rss);
-for (const host of rssHosts) {
-  // These hosts already have a toggle above that also enables signed-in reads.
-  if (Object.values(providers).some(provider => new URL(provider.origin).hostname === host)) continue;
-  const access = { origins: [`https://${host}/*`] };
+
+// Keep Reddit and YouTube separate because their toggles also enable signed-in reads.
+const providerHosts = new Set(Object.values(providers).map(provider => new URL(provider.origin).hostname));
+const sites = rssHosts.filter(host => !providerHosts.has(host)).map(host => {
   const row = document.createElement("div");
   row.className = "actions";
   const label = document.createElement("strong");
   label.textContent = host;
   const button = document.createElement("button");
-  const update = async () => {
-    const enabled = await chrome.permissions.contains(access);
-    button.textContent = enabled ? "Disable" : "Allow";
-    button.classList.toggle("secondary", enabled);
-    button.onclick = async () => {
-      try {
-        if (enabled) await chrome.permissions.remove(access);
-        else await chrome.permissions.request(access);
-      } catch { hint.textContent = "Check Chrome’s site access settings."; }
-      await update();
-    };
-  };
-  await update();
   row.append(label, button);
   rss.append(row);
+  const site = { origin: `https://${host}/*`, button, enabled: false };
+  button.onclick = () => changeAccess([site.origin], site.enabled);
+  return site;
+});
+
+function setBusy(busy) {
+  allowAll.disabled = busy;
+  for (const site of sites) site.button.disabled = busy;
 }
+
+async function updateRSS() {
+  await Promise.all(sites.map(async site => {
+    site.enabled = await chrome.permissions.contains({ origins: [site.origin] });
+    site.button.textContent = site.enabled ? "Disable" : "Allow";
+    site.button.classList.toggle("secondary", site.enabled);
+  }));
+  const pending = sites.filter(site => !site.enabled).map(site => site.origin);
+  allowAll.hidden = !pending.length;
+  allowAll.onclick = () => changeAccess(pending, false);
+  if (!rssHosts.length) {
+    hint.textContent = "Refresh Home in Royal Saved to see your feed sites here.";
+  } else {
+    hint.textContent = pending.length
+      ? `Allow ${pending.length} more ${pending.length === 1 ? "site" : "sites"}, then refresh Home. RSS requests omit cookies.`
+      : "Refresh Home to load your feeds.";
+    if (sites.length < rssHosts.length) hint.textContent += " Manage Reddit and YouTube above.";
+  }
+  setBusy(false);
+}
+
+async function changeAccess(origins, remove) {
+  setBusy(true);
+  try {
+    // Request directly from the click so Chrome retains the user gesture.
+    const changed = remove ? await chrome.permissions.remove({ origins })
+      : await chrome.permissions.request({ origins });
+    await updateRSS();
+    if (!changed) hint.textContent = "Site access unchanged. You can try again or allow individual sites.";
+  } catch {
+    hint.textContent = "Check Chrome’s site access settings.";
+    setBusy(false);
+  }
+}
+
+setBusy(true);
+await updateRSS();

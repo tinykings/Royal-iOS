@@ -58,11 +58,14 @@ Reddit normally, this can add entries to browser history. Home history syncs acr
 Older YouTube pages may fail to
 load even when the first page works. Provider data formats can change.
 
-## RSS in Companion 0.3.0
+## RSS in Companion 0.3.1
 
 Open the updated iOS app once to publish its subscription list. In Royal Saved
 open **Settings** to add direct RSS or Atom feed URLs or remove feeds. Refresh
-Home, open the extension popup, allow the listed feed sites and refresh again.
+Home, open the extension popup, choose **Allow all RSS feeds** or allow individual
+sites, then refresh again. The bulk button requests all remaining listed RSS sites
+in one prompt. New hosts need approval after the next refresh. Reddit and YouTube
+stay on their separate toggles because they also enable signed-in reads.
 Only individual HTTPS hosts are requested. Feed requests omit credentials and
 skip responses redirected to another origin. Use the final feed URL for those.
 The popup keeps hostnames in Chrome session storage. Chrome retains granted
