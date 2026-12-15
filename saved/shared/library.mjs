@@ -53,4 +53,4 @@ export function setSaved(state, post, isSaved, now = new Date()) {
 export const savedPosts = state => Object.values(state.saved)
   .filter(entry => entry.isSaved)
   .sort((a, b) => b.savedAt.localeCompare(a.savedAt))
-  .map(entry => entry.post);
+  .map(({ post, savedAt }) => ({ ...post, savedAt }));

@@ -7,52 +7,78 @@ main[hidden] { display: none; }
 header .home { display: flex; align-items: center; gap: 12px; color: inherit; text-decoration: none; }
 header .home:hover h1 { text-decoration: underline; text-decoration-color: var(--muted); }
 
-.intro { margin: 32px 0 16px; text-align: center; }
-.intro h2 { margin: 0 0 8px; font-size: 22px; }
-.intro p { margin: 0 auto; max-width: 52ch; color: var(--muted); }
-.intro button { display: block; margin: 20px auto 0; padding: 10px 22px; }
-.account[hidden] { display: none; }
-
-#notice[hidden], #undo[hidden] { display: none; }
-.undo { margin: 8px 0; font-size: 14px; color: var(--muted); }
-.undo span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
-.undo button { padding: 4px 14px; font-size: 14px; }
-
-/* Rows here are always Saved's, so the player sits right under the header. */
-#player { margin-top: 8px; }
-
-footer { margin-top: 32px; }
-#sync-status:empty { display: none; }
-/* Sign out (or Sign in again) at the very bottom of the page. */
-footer .account { display: block; margin-top: 16px; padding: 6px 14px; transition: filter .15s, background-color .15s, border-color .15s; }
-footer .account:hover { filter: brightness(1.1); }
-footer .account.secondary:hover { filter: none; border-color: var(--gold); background: color-mix(in srgb, var(--gold) 18%, var(--surface)); }
-
-/* Each post keeps its heart's z-index to itself, so a heart never climbs over the
-   sticky header (or the docked player) as the post scrolls under it. */
-.post { isolation: isolate; }
-
-/* Unsave: a heart tag tucked behind the post's right edge that slides out on hover
-   (or keyboard focus). On touch screens, with no hover, it stays out. */
-.post button.save {
-  top: 12px; right: 0; bottom: auto; z-index: 3; width: 44px; height: 36px; padding: 0 0 0 4px;
-  border-radius: 999px 0 0 999px; background: var(--heart); color: white; opacity: 1;
-  box-shadow: -2px 2px 8px rgb(0 0 0 / .25);
-  translate: 100% 0; transition: translate .2s ease, filter .15s;
+main.library, main:has(.intro:not([hidden])) { max-width: 1000px; }
+.intro:not([hidden]) {
+  display: grid; grid-template-columns: 1fr 1fr; align-items: center; gap: 40px;
+  padding: clamp(48px, 12vh, 140px) 4%;
 }
-.post button.save svg { width: 20px; height: 20px; }
-.post:hover button.save, .post:focus-within button.save { opacity: 1; translate: 0 0; }
-.post button.save:hover, .post button.save:focus-visible { color: white; transform: none; filter: brightness(1.12); }
-.post button.save:focus-visible { outline-offset: -3px; }
-.post.row button.save { top: 50%; margin-top: -18px; }
-/* The heart no longer sits on the text, so the text can use the full width. */
-.post .meta, .post.row .details { padding-right: 0; }
-@media (hover: none) { .post button.save { translate: 0 0; } }
+.intro h2 { margin: 0; font-size: clamp(48px, 6vw, 72px); line-height: 1; letter-spacing: -.055em; }
+.intro p { max-width: 34ch; margin: 22px 0 28px; font-size: 18px; color: var(--muted); }
+.intro button { padding: 12px 28px; font-size: 16px; }
+.intro button:hover { filter: brightness(1.05); }
+.intro small { display: block; margin-top: 16px; color: var(--muted); font-size: 13px; }
+.preview { width: min(100%, 372px); margin: auto; transform: rotate(3deg); }
+.sample {
+  overflow: hidden; background: var(--surface); border-radius: 16px;
+  box-shadow: 0 14px 38px rgb(44 33 10 / .11), 0 0 0 1px var(--edge);
+}
+.sample + .sample { margin-top: 12px; }
+.sample img { display: block; width: 100%; height: auto; }
+.sample strong { display: block; margin: 14px 14px 4px; line-height: 1.3; }
+.sample strong::after { content: "♥"; float: right; color: var(--heart); font-size: 18px; }
+.sample span { display: block; margin: 0 14px 14px; color: var(--muted); font-size: 13px; }
+@media (max-width: 759px) {
+  .intro:not([hidden]) { grid-template-columns: 1fr; text-align: center; padding: 36px 0 0; }
+  .intro p { margin: 16px auto 22px; font-size: 16px; }
+  .preview { width: min(90%, 330px); text-align: left; }
+  .sample strong { font-size: 14px; }
+}
+
+#auth-status:empty, #saved-status:empty, #undo[hidden] { display: none; }
+#library-bar:not([hidden]) { display: flex; align-items: center; justify-content: space-between; margin: 24px 0 16px; }
+#library-bar h2 { margin: 0; font-size: 32px; letter-spacing: -.04em; }
+#total { color: var(--muted); font-size: 18px; font-weight: 500; letter-spacing: normal; }
+#layout:not([hidden]) { display: flex; padding: 3px; border-radius: 12px; background: var(--placeholder); }
+#layout button { display: grid; place-items: center; width: 44px; height: 38px; padding: 0; border-radius: 9px; background: transparent; color: var(--muted); }
+#layout button[aria-pressed="true"] { background: var(--surface); color: var(--text); box-shadow: 0 1px 4px var(--edge); }
+#layout svg { width: 19px; fill: currentColor; }
+@media (min-width: 800px) {
+  .posts.grid { grid-template-columns: repeat(2, minmax(0, 1fr)); grid-auto-rows: 8px; gap: 0 16px; align-items: start; }
+  .posts.grid .card { grid-row-end: span var(--tracks, 12); }
+}
+#player { margin-top: 8px; }
+.post { isolation: isolate; min-width: 0; }
+.post .meta { padding-right: 0; overflow-wrap: anywhere; }
+.post.card .details { padding-right: 50px; }
+.post.row { align-items: center; padding-right: 52px; }
+.post.row .details { padding-right: 0; }
+.post.row .title { font-weight: 600; }
+.post button.save { width: 44px; height: 44px; opacity: .8; }
+.post button.save svg { width: 21px; height: 21px; }
+.post.row button.save { top: 50%; translate: 0 -50%; }
+.post:hover button.save, .post:focus-within button.save { opacity: 1; }
+.post button.save:hover, .post button.save:focus-visible { background: color-mix(in srgb, var(--heart) 10%, transparent); }
+@media (max-width: 480px) {
+  .post.row .thumb { width: 64px; height: 48px; }
+  .post.row { gap: 8px; }
+}
+
+.undo {
+  position: fixed; bottom: max(16px, env(safe-area-inset-bottom)); left: 50%; translate: -50% 0; z-index: 4;
+  width: min(480px, 94vw); padding: 10px 12px 10px 18px; border-radius: 16px; font-size: 14px;
+  background: var(--surface); box-shadow: 0 4px 32px rgb(0 0 0 / .18), 0 0 0 1px var(--edge);
+}
+.undo span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.undo button.secondary { padding: 6px 12px; }
+main:has(.undo:not([hidden])) { padding-bottom: 144px; }
+.account-row { margin: 16px 0; padding: 16px 0; border-block: 1px solid var(--line); }
+.account-row div { flex: 1; }
+#preferences .account-row h3, #sync-status { margin: 0; }
 
 #feeds[hidden], #refresh[hidden], #feed-problem[hidden] { display: none; }
 #feeds button[aria-pressed="true"] { background: var(--text); color: var(--bg); }
 #refresh { margin-left: auto; }
-.post button.save[aria-pressed="false"] { background: var(--surface); color: var(--muted); }
+.post button.save[aria-pressed="false"] { color: var(--muted); }
 .post button.save[aria-pressed="false"]:hover { color: var(--heart); }
 @media (max-width: 719px) {
   #feeds { order: 1; justify-content: space-between; }

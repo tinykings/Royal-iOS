@@ -40,6 +40,7 @@ function published(post) {
 }
 const compact = new Intl.NumberFormat(undefined, { notation: "compact", maximumFractionDigits: 1 });
 const count = (value, noun) => `${compact.format(value)} ${noun}${value === 1 ? "" : "s"}`;
+const savedDate = new Intl.DateTimeFormat(undefined, { month: "short", day: "numeric", year: "numeric" });
 const when = ms => new Date(ms).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" });
 
 // Titles and labels come from Reddit and YouTube users, so everything is built as
@@ -131,7 +132,7 @@ function blursNSFW(anchor, post) {
 // into rows with a small thumbnail, so more of the list fits beside the player.
 function renderPost(post, saved) {
   const href = post.url;
-  const card = playingID === null;
+  const card = playingID === null && (feed === "home" || layout === "cards");
   const item = element("li", `post ${card ? "card" : "row"}${post.videoId ? " video" : ""}`);
   item.dataset.postId = post.id;
   item.classList.toggle("playing", post.id === playingID);
@@ -151,6 +152,13 @@ function renderPost(post, saved) {
   const other = post.commentsUrl !== post.url;
   if (post.comments != null) {
     text.append(" · ", other ? link(post.commentsUrl, count(post.comments, "comment")) : count(post.comments, "comment"));
+  }
+  if (feed === "saved" && Number.isFinite(Date.parse(post.savedAt))) {
+    const date = new Date(post.savedAt);
+    const stamp = element("time", null, "Saved " + savedDate.format(date));
+    stamp.dateTime = post.savedAt;
+    stamp.title = when(date);
+    text.append(" · ", stamp);
   }
   meta.append(text);
   body.append(meta);
@@ -402,6 +410,24 @@ async function refreshHome(initial = false) {
 }
 refresh.addEventListener("click", () => refreshHome());
 
+const viewKey = "royal.saved.layout";
+let layout = localStorage.getItem(viewKey) === "list" ? "list" : "cards";
+$("#layout").onclick = event => {
+  const button = event.target.closest("button");
+  if (!button) return;
+  layout = button.dataset.view;
+  try { localStorage.setItem(viewKey, layout); } catch { /* Still switch for this visit. */ }
+  render();
+};
+
+// Size each card independently so short text posts can stack beside tall images.
+// The desktop grid uses 8px tracks, including two tracks of space below each card.
+const cardSizes = new ResizeObserver(entries => {
+  for (const { target, contentRect } of entries) {
+    target.style.setProperty("--tracks", String(Math.ceil(contentRect.height / 8) + 2));
+  }
+});
+
 let rendered = {};
 function showFeed(saved) {
   const browsing = feed === "home";
@@ -410,7 +436,14 @@ function showFeed(saved) {
   refresh.hidden = !browsing;
   refresh.disabled = refreshing;
   refresh.textContent = refreshing ? "Refreshing…" : "Refresh";
-  let status = !current.sync.enabled ? "" : saved.length ? `${saved.length} saved` : "Nothing saved yet. Save posts with ♥ in Royal.";
+  const library = !browsing && current.sync.enabled;
+  $("#library-bar").hidden = !library;
+  $("#total").textContent = saved.length.toLocaleString();
+  $("#layout").hidden = !saved.length || playingID !== null;
+  for (const button of $("#layout").children) button.setAttribute("aria-pressed", String(button.dataset.view === layout));
+  main.classList.toggle("library", library && playingID === null);
+  list.classList.toggle("grid", library && layout === "cards" && playingID === null);
+  let status = library && !saved.length ? "Nothing saved yet. Save a post with ♥ in Royal on iPhone to see it here." : "";
   if (browsing) {
     status = refreshing ? "Refreshing Home…" : home
       ? `${home.newCount} new · ${home.rows.length} posts · ${when(home.history.time)}`
@@ -423,9 +456,9 @@ function showFeed(saved) {
 
   // A CloudKit pass must not rebuild the rows under the reader.
   const savedKey = JSON.stringify(saved);
-  if (rendered.feed === feed && rendered.home === home && rendered.savedKey === savedKey
+  if (rendered.layout === layout && rendered.feed === feed && rendered.home === home && rendered.savedKey === savedKey
     && rendered.playingID === playingID) return;
-  rendered = { feed, home, savedKey, playingID };
+  rendered = { layout, feed, home, savedKey, playingID };
   const ids = new Set(saved.map(post => post.id));
   const posts = browsing ? home?.rows ?? [] : saved;
   const rows = posts.map(post => renderPost(post, ids.has(post.id)));
@@ -436,7 +469,11 @@ function showFeed(saved) {
     divider.append(above, `Previous refresh · ${when(home.divider)}`);
     rows.splice(home.newCount, 0, divider);
   }
+  cardSizes.disconnect();
   list.replaceChildren(...rows);
+  if (list.classList.contains("grid")) {
+    for (const row of rows) cardSizes.observe(row);
+  }
 }
 
 function render() {
@@ -444,16 +481,16 @@ function render() {
   const signedIn = current.signedIn;
   const synced = current.sync?.enabled;
   const firstVisit = !(synced || signedIn);
-  const account = $("#account");
-  account.textContent = signedIn ? "Sign out" : "Sign in again";
-  account.classList.toggle("secondary", signedIn);
-  account.hidden = firstVisit;
+  $("#reauth").hidden = !synced || signedIn;
+  $("#companion-hint").hidden = Boolean(companion.connected);
+  $("#auth-status").textContent = "";
   $("#intro").hidden = !firstVisit;
-  $("#settings").hidden = !signedIn || !synced;
+  $("#settings").hidden = !signedIn;
+  $("#feed-settings").hidden = !synced;
   if (dialog.open) renderSettings();
   showFeed(current.saved);
   const status = $("#sync-status");
-  if (!synced) status.textContent = "";
+  if (!synced) status.textContent = "Not synced yet.";
   else {
     const last = current.sync.lastSync ? `Last synced ${when(current.sync.lastSync)}` : "Not synced yet";
     const pending = current.sync.pending ? `, ${current.sync.pending} change${current.sync.pending === 1 ? "" : "s"} pending` : "";
@@ -523,6 +560,10 @@ async function changeSaved(post, saved, button) {
     showNotice("Couldn't update Saved. Check browser storage and try again.");
   } finally { button.disabled = false; }
 }
+$("#dismiss").onclick = () => {
+  undoPost = null;
+  $("#undo").hidden = true;
+};
 $("#undo-button").addEventListener("click", event => {
   if (undoPost) changeSaved(undoPost, true, event.currentTarget);
 });
@@ -539,14 +580,17 @@ async function onAccount(event) {
       apply(await site.signOut(), { message: "Signed out. Your saved posts are still in iCloud." });
       return;
     }
-    $("#sync-status").textContent = "Opening Apple sign-in…";
+    $("#auth-status").textContent = "Opening Apple sign-in…";
     location.assign(await site.beginSignIn());
   } catch (error) {
+    dialog.close();
+    $("#auth-status").textContent = "";
     showNotice(error instanceof CloudKitError ? describeCloudKitError(error)
       : /token/i.test(error?.message ?? "") ? "Royal isn't set up yet: it needs its CloudKit web API token (site.mjs)."
         : "Couldn't start Apple sign-in. Check your connection and try again.");
   } finally { button.disabled = false; }
 }
+$("#reauth").addEventListener("click", onAccount);
 $("#account").addEventListener("click", onAccount);
 $("#sign-in").addEventListener("click", onAccount);
 
@@ -567,7 +611,8 @@ if (callback) history.replaceState(null, "", callback.cleanURL);
 apply(await site.view(), { message: null });
 const handshake = request("status");
 if (callback?.token) {
-  $("#sync-status").textContent = "Signing in…";
+  $("#intro").hidden = true;
+  $("#auth-status").textContent = "Signing in…";
   apply(await site.finishSignIn(callback.token));
   lastSyncAt = Date.now();
 } else {

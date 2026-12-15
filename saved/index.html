@@ -9,7 +9,7 @@
   <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' https:; connect-src https://api.apple-cloudkit.com; frame-src https://www.youtube.com; base-uri 'none'; form-action 'none'; upgrade-insecure-requests; require-trusted-types-for 'script'; trusted-types 'none'">
   <meta name="referrer" content="strict-origin-when-cross-origin">
   <meta name="color-scheme" content="light dark">
-  <title>Royal</title>
+  <title>Saved · Royal</title>
   <meta name="description" content="Your saved posts from Royal on iPhone.">
   <link rel="icon" href="icon.svg" type="image/svg+xml">
   <link rel="stylesheet" href="shared/style.css">
@@ -32,21 +32,27 @@
       <button id="refresh" hidden>Refresh</button>
       <button id="settings" class="secondary" aria-haspopup="dialog" hidden>Settings</button>
     </header>
-    <p class="hint">Your saved posts are available here. Install the <a href="https://github.com/tinykings/Royal-iOS/releases" target="_blank" rel="noopener noreferrer">Royal Companion browser extension</a> to add YouTube, Reddit, and RSS feeds.</p>
     <dialog id="preferences" aria-labelledby="settings-title">
       <div class="actions">
         <h2 id="settings-title">Settings</h2>
         <button id="done" class="secondary">Done</button>
       </div>
-      <h3>RSS feeds</h3>
-      <p class="hint" id="rss-help"></p>
-      <form id="add-feed">
-        <input id="feed-url" aria-label="RSS or Atom feed URL" inputmode="url" autocomplete="off"
-               placeholder="RSS or Atom feed URL" required>
-        <button>Add</button>
-      </form>
-      <p id="rss-status" role="status"></p>
-      <ul id="subscriptions"></ul>
+      <div class="actions account-row">
+        <div><h3>iCloud</h3><p id="sync-status" class="hint" role="status"></p></div>
+        <button id="account" class="secondary">Sign out</button>
+      </div>
+      <div id="feed-settings">
+        <p id="companion-hint" class="hint">Add YouTube, Reddit, and RSS to Home with <a href="https://github.com/tinykings/Royal-iOS/releases" target="_blank" rel="noopener noreferrer">Royal Companion for Chrome</a>.</p>
+        <h3>RSS feeds</h3>
+        <p class="hint" id="rss-help"></p>
+        <form id="add-feed">
+          <input id="feed-url" aria-label="RSS or Atom feed URL" inputmode="url" autocomplete="off"
+                 placeholder="RSS or Atom feed URL" required>
+          <button>Add</button>
+        </form>
+        <p id="rss-status" role="status"></p>
+        <ul id="subscriptions"></ul>
+      </div>
     </dialog>
     <aside id="player" aria-label="Video player" hidden>
       <div class="player-frame"><iframe title="YouTube video" allow="autoplay; encrypted-media; fullscreen; picture-in-picture" referrerpolicy="strict-origin-when-cross-origin"></iframe></div>
@@ -56,20 +62,39 @@
         <button id="player-close" class="icon-button" aria-label="Close video" title="Close video">✕</button>
       </div>
     </aside>
-    <section id="intro" class="intro" hidden>
-      <h2>Your saved posts from Royal</h2>
-      <p>Posts you save with ♥ in Royal on iPhone show up here. Sign in with the same Apple Account your iPhone uses for iCloud; Apple handles the login, and Royal only reads its own data in your private iCloud.</p>
-      <button id="sign-in">Sign in with Apple</button>
-    </section>
+    <p id="auth-status" role="status"></p>
+    <button id="reauth" hidden>Sign in again</button>
     <p id="notice" class="problem" role="alert" hidden></p>
+    <section id="intro" class="intro" hidden>
+      <div class="welcome">
+        <h2>Your saves,<br>everywhere.</h2>
+        <p>Save a post with ♥ in Royal on iPhone. Pick up where you left off on the web.</p>
+        <button id="sign-in">Sign in with Apple</button>
+        <small>Use the same Apple Account as on your iPhone.<br>Your saves sync through your private iCloud.</small>
+      </div>
+      <div class="preview" aria-hidden="true">
+        <div class="sample">
+          <img src="shared/alpine.svg" width="480" height="270" alt="">
+          <strong>A weekend in the high country</strong>
+          <span><i class="source-icon rss"></i> Field Notes · Saved yesterday</span>
+        </div>
+        <div class="sample">
+          <strong>What’s in your camera bag?</strong>
+          <span><i class="source-icon reddit">r</i> r/photography · Saved Monday</span>
+        </div>
+      </div>
+    </section>
     <p id="feed-problem" class="problem" role="status" hidden></p>
+    <div id="library-bar" hidden>
+      <h2>Saved <span id="total"></span></h2>
+      <div id="layout" role="group" aria-label="Saved view">
+        <button data-view="cards" aria-label="Cards" title="Cards"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M2 2h6v6H2zm10 0h6v6h-6zM2 12h6v6H2zm10 0h6v6h-6z"/></svg></button>
+        <button data-view="list" aria-label="Compact list" title="Compact list"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M2 3h3v2H2zm6 0h10v2H8zM2 9h3v2H2zm6 0h10v2H8zM2 15h3v2H2zm6 0h10v2H8z"/></svg></button>
+      </div>
+    </div>
     <p class="feed-status" id="saved-status" role="status"></p>
-    <div id="undo" class="actions undo" hidden><span id="undo-text"></span><button id="undo-button" class="secondary">Undo</button></div>
+    <div id="undo" class="actions undo" hidden><span id="undo-text" role="status"></span><button id="undo-button" class="secondary">Undo</button><button id="dismiss" class="icon-button" aria-label="Dismiss">✕</button></div>
     <ol id="saved-list" class="posts"></ol>
-    <footer>
-      <p id="sync-status" class="hint" role="status"></p>
-      <button id="account" class="account" hidden>Sign out</button>
-    </footer>
   </main>
 </body>
 </html>

@@ -10,6 +10,8 @@ test("saves are newest first, unsaves leave tombstones, and posts are sanitized"
   let state = setSaved(emptyState(), post("hn", "a"), true, new Date("2026-11-10T10:00:00Z"));
   state = setSaved(state, post("reddit", "b"), true, new Date("2026-11-10T11:00:00Z"));
   assert.deepEqual(ids(savedPosts(state)), ["b", "a"]);
+  assert.equal(savedPosts(state)[0].savedAt, "2026-11-10T11:00:00.000Z");
+  assert.equal(state.saved.b.post.savedAt, undefined, "save dates stay outside the synced post payload");
   state = setSaved(state, post("hn", "a"), false, new Date("2026-11-10T12:00:00Z"));
   assert.deepEqual(ids(savedPosts(state)), ["b"]);
   assert.equal(state.saved.a.isSaved, false);
