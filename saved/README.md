@@ -11,7 +11,9 @@ direct RSS and Atom URLs even without Companion. Open the updated iOS app once
 to import the existing iCloud list. Refresh Home, choose **Approve** in Royal
 Companion to grant access to YouTube, Reddit and your RSS sites, then refresh again.
 The extension handles provider requests. Home mixes the feeds and syncs shown
-post IDs with iOS. New items appear above the previous refresh divider. To include
+post IDs with iOS. New items appear above the previous refresh divider. Reopening Home restores the last
+feed and divider from browser storage. Choose **Refresh** to fetch new posts.
+Without a cached feed, Home loads automatically. Signing out clears the cache. To include
 recommendations, turn on **Include recommendations** in Royal on iPhone, let it
 sync, then refresh Home.
 

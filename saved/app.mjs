@@ -231,7 +231,7 @@ async function recordHome() {
   const shown = home;
   shown.unrecorded = false;
   try {
-    const view = await site.noteHome(shown.rows, current.sync.account);
+    const view = await site.noteHome(shown, current.sync.account);
     if (generation === session) apply(view, { message: lastMessage });
   } catch {
     shown.unrecorded = true;
@@ -376,8 +376,15 @@ async function refreshHome(initial = false) {
     const anchor = active && readingPosition();
     const atTop = active && window.scrollY <= 2;
     const loaded = updates.some(([, result]) => result.posts) || Boolean(lists.rss?.length);
-    if (!posts.length) home = null;
-    else if (loaded) {
+    // A restored feed has no in-memory provider lists to fall back on.
+    // Keep it through a transient outage, but respect revoked access.
+    if (!loaded && updates.every(([, result]) => ["failed", "timeout", "offline"].includes(result.error))
+        && !resultRSS?.results?.some(result => result.error === "permission")) return;
+    if (!posts.length) {
+      home = null;
+      await site.noteHome(null, current.sync.account);
+      if (generation !== session) return;
+    } else if (loaded) {
       home = splitHome(posts, lists.youtube ?? [], current.seen, home?.history);
     } else if (home) {
       const remaining = new Set(posts.map(post => post.id));
@@ -622,7 +629,12 @@ if (callback?.token) {
 
 companion = await handshake;
 if (companion.connected && current.signedIn && current.sync.enabled) {
-  feed = "home";
-  render();
-  if (document.visibilityState === "visible") refreshHome(true);
+  const generation = session;
+  const cached = await site.cachedHome(current.sync.account);
+  if (generation === session) {
+    feed = "home";
+    home = cached;
+    render();
+    if (!home && document.visibilityState === "visible") refreshHome(true);
+  }
 }

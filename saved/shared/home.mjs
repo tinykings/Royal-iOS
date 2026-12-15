@@ -1,3 +1,4 @@
+import { normalizePost } from "./library.mjs";
 import { mix } from "./feeds.mjs";
 
 // Keep subscriptions ahead of duplicates from either recommendation feed.
@@ -50,4 +51,18 @@ export function splitHome(posts, videos, seen, previous, now = Date.now()) {
     divider: fresh.length && fresh.length < rows.length ? previous?.time : null,
     history: { time: now, order: rows.map(p => p.id), videos: [...priorVideos, ...ids].slice(-1000) },
   };
+}
+
+// Restore the split as displayed. The synced seen set already includes these
+// rows, so running splitHome again would move every post below the divider.
+export function restoreHome(snapshot) {
+  if (!snapshot) return null;
+  const { rows, newCount, divider, time, videos } = snapshot;
+  if (!Array.isArray(rows) || !rows.length || rows.length > 500 ||
+      !Number.isInteger(newCount) || newCount < 0 || newCount > rows.length ||
+      !Number.isFinite(time) || (divider != null && !Number.isFinite(divider)) ||
+      !Array.isArray(videos) || videos.length > 1000 || videos.some(id => typeof id !== "string")) return null;
+  const posts = rows.map(normalizePost);
+  if (posts.includes(null)) return null;
+  return { rows: posts, newCount, divider, history: { time, videos, order: posts.map(p => p.id) } };
 }

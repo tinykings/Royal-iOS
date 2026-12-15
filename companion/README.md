@@ -30,15 +30,16 @@ release unchanged.
 4. Refresh Home in Royal Saved to include your RSS sites. Open Royal Companion
    from Chrome’s Extensions menu, choose **Approve** and accept Chrome’s prompt
    for YouTube, Reddit and the current RSS sites. Refresh Home again.
-5. To revoke access, use Chrome’s extension settings. Reload Royal Saved to clear
-   posts already displayed in that tab. Revoking access leaves your provider
+5. To revoke access, use Chrome’s extension settings. Sign out of Royal Saved
+   to clear the cached Home feed. Revoking access leaves your provider
    accounts signed in and keeps posts you saved to iCloud.
 
 ## Try the website after deployment
 
 Reload Royal Saved and sign in with the same Apple Account used by the production
 iOS app. Home loads the enabled providers together. Click **Refresh** at the top and
-scroll up from the previous refresh divider for new items. The active tab holds feed results in memory. Use the heart to save
+scroll up from the previous refresh divider for new items. Royal Saved restores the last
+Home feed and divider from browser storage when you reopen it. Use the heart to save
 a post, check it on iPhone, then unsave on iPhone and bring the website back to
 the foreground. Also check that disabling the extension and reloading leaves Saved
 usable. The existing Pages workflow includes the new module under saved/shared/.

@@ -1,6 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { CloudKitClient } from "../shared/cloudkit.mjs";
+import { splitHome } from "../shared/home.mjs";
 import { fakeCloudKit } from "./fake-cloudkit.mjs";
 import { SIGN_IN_STARTED_KEY, TOKEN_KEY, createSite, syncMessage, takeCallback } from "../site.mjs";
 
@@ -180,7 +181,7 @@ test("saved-only upgrades replay Home preferences and history, preserving pendin
   assert.equal(state.recommendations, true);
   assert.deepEqual(state.seen.ids, ["t3_ios"]);
   assert.equal(state.saved[0].id, "t3_saved");
-  await b.site.noteHome([post("youtube", "yt_web")], "_u");
+  await b.site.noteHome(splitHome([post("youtube", "yt_web")], [], { ids: [], sources: [] }), "_u");
   assert.equal((await b.site.sync()).sync.pending, 0);
   const records = server.records("_u");
   const fields = records.find(r => r.recordName === "seen").fields;
@@ -191,7 +192,7 @@ test("saved-only upgrades replay Home preferences and history, preserving pendin
   await api.modifySyncRecords([{ operationType: "update", record: { ...preferences, fields: {
     snapshot: str('{"includeRecommendations":false}'), schemaVersion: int(1) } } }]);
   assert.equal((await b.site.sync()).recommendations, false);
-  assert.equal((await b.site.noteHome([post("reddit", "wrong")], "_other")).sync.pending, 0);
+  assert.equal((await b.site.noteHome(splitHome([post("reddit", "wrong")], [], { ids: [], sources: [] }), "_other")).sync.pending, 0);
 });
 
 test("older Royal Saved libraries with separate seen and sources arrays recover after a failed Home upgrade", async () => {
@@ -235,7 +236,7 @@ test("legacy history survives Home refresh before sync and a missing iPhone sett
   const view = await b.site.view();
   assert.equal(view.recommendations, null);
   assert.deepEqual(view.seen, { ids: legacy.seen, sources: ["rss", "reddit"] });
-  await b.site.noteHome([post("youtube", "yt_new")], "_u");
+  await b.site.noteHome(splitHome([post("youtube", "yt_new")], [], { ids: [], sources: [] }), "_u");
   assert.equal((await b.site.sync()).sync.pending, 0);
   const history = server.records("_u").find(record => record.recordName === "seen");
   assert.deepEqual(JSON.parse(history.fields.ids.value), ["hn_1", "t3_old", "yt_new"]);
@@ -283,4 +284,70 @@ test("web-first subscriptions stay additive until iPhone publishes its list", as
   const snapshot = JSON.parse(server.records("_u")[0].fields.snapshot.value);
   assert.equal(snapshot.additionsOnly, true);
   assert.deepEqual(snapshot.feeds, [{ url: "https://example.org/rss" }]);
+});
+
+test("reopening Home preserves the divider and the next refresh counts unseen posts past position 20", async () => {
+  const server = fakeCloudKit();
+  const b = browser(server);
+  await signIn(b, server, "web", "_u");
+  const posts = Array.from({ length: 100 }, (_, i) => post("reddit", "r" + i));
+  const video = post("youtube", "yt_old");
+  const original = splitHome([...posts.filter((_, i) => i % 3), video], [video],
+    { ids: ["r1", "yt_old"], sources: ["reddit", "youtube"] },
+    { time: 1000, order: ["yt_old", "r1"], videos: ["yt_prior"] }, 2000);
+  await b.site.noteHome(original, "_u");
+  await b.site.sync();
+
+  const reopened = createSite({ storage: b.storage, pending: b.pending, fetcher: server.fetch, config: CONFIG });
+  const state = await reopened.sync();
+  const cached = await reopened.cachedHome("_u");
+  assert.equal(cached.divider, 1000);
+  assert.equal(cached.newCount, 65);
+  assert.deepEqual(cached.history, original.history);
+  assert.deepEqual(cached.rows.map(p => p.id), original.history.order);
+  assert.deepEqual(cached.history.videos, ["yt_prior", "yt_old"]);
+  assert.equal(splitHome(posts, [], state.seen).newCount, 7);
+  const next = splitHome(posts, [], state.seen, cached.history, 3000);
+  assert.equal(next.newCount, 34);
+  assert.equal(next.divider, 2000);
+  assert.deepEqual(server.records("_u").map(record => record.recordName), ["seen"]);
+  await reopened.noteHome(next, "_u");
+  assert.equal((await reopened.cachedHome("_u")).newCount, 34);
+  await reopened.noteHome(null, "_u");
+  assert.equal(await reopened.cachedHome("_u"), null);
+});
+
+test("Home is private to the signed-in account and cleared on sign-out", async () => {
+  const server = fakeCloudKit();
+  const b = browser(server);
+  const view = await signIn(b, server, "web", "_u");
+  const home = splitHome([post("reddit", "t3_a")], [], view.seen);
+  await b.site.noteHome(home, "_u");
+  assert.equal(await b.site.cachedHome("_other"), null);
+  await b.site.noteHome(null, "_other");
+  assert.ok(await b.site.cachedHome("_u"));
+  await b.site.signOut();
+  await signIn(b, server, "again", "_u");
+  assert.equal(await b.site.cachedHome("_u"), null);
+});
+
+test("invalid or oversized Home caches leave seen history usable", async () => {
+  const server = fakeCloudKit();
+  const b = browser(server);
+  const view = await signIn(b, server, "web", "_u");
+  const home = splitHome([post("reddit", "t3_a")], [], view.seen);
+  await b.site.noteHome(home, "_u");
+  const snapshot = JSON.parse(b.storage.getItem("royalHome"));
+  snapshot.rows[0].url = "javascript:alert(1)";
+  b.storage.setItem("royalHome", JSON.stringify(snapshot));
+  assert.equal(await b.site.cachedHome("_u"), null);
+  const write = b.storage.setItem;
+  b.storage.setItem = (key, value) => {
+    if (key === "royalHome") throw new DOMException("Full", "QuotaExceededError");
+    write(key, value);
+  };
+  const next = splitHome([post("reddit", "t3_b")], [], view.seen, home.history);
+  const after = await b.site.noteHome(next, "_u");
+  assert.deepEqual(after.seen.ids, ["t3_a", "t3_b"]);
+  assert.equal(b.storage.getItem("royalHome"), null);
 });

@@ -3,6 +3,7 @@
 // docs/sync-schema.md, so saves merge exactly as they do on iOS. Home preferences are read-only here.
 import { CloudKitClient, CloudKitError, ROYAL_CLOUDKIT, appleSignInURL, callbackToken, describeCloudKitError } from "./shared/cloudkit.mjs";
 import { accountLibraryKey, createLibrary, LIBRARY_KEY, SYNC_SETTINGS_KEY } from "./shared/store.mjs";
+import { restoreHome } from "./shared/home.mjs";
 import { startSync } from "./shared/sync.mjs";
 import { runSync, SyncPausedError } from "./shared/sync-runner.mjs";
 
@@ -15,6 +16,7 @@ export const SITE_CLOUDKIT = Object.freeze({
   apiToken: "984378b0e9f112a1fff7bac52fab23c69e168e4687138d2289b5139bb5f0aa10",
 });
 
+const HOME_KEY = "royalHome";
 export const TOKEN_KEY = "royalCloudKitToken";
 // Set in sessionStorage when this tab sends someone to Apple's sign-in, so a
 // token in the address is only accepted on the way back from a sign-in started
@@ -32,7 +34,18 @@ export function webStore(storage) {
       if (raw == null) return { [key]: undefined };
       try { return { [key]: JSON.parse(raw) }; } catch { return { [key]: undefined }; }
     },
-    async set(entries) { for (const [key, value] of Object.entries(entries)) storage.setItem(key, JSON.stringify(value)); },
+    async set(entries) {
+      for (const [key, value] of Object.entries(entries)) {
+        const json = JSON.stringify(value);
+        try { storage.setItem(key, json); }
+        catch (error) {
+          // A disposable feed should never crowd out saves or pending edits.
+          if (error.name !== "QuotaExceededError") throw error;
+          storage.removeItem(HOME_KEY);
+          if (key !== HOME_KEY) storage.setItem(key, json);
+        }
+      }
+    },
     async remove(key) { storage.removeItem(key); },
   };
 }
@@ -121,9 +134,20 @@ export function createSite({ storage, pending, locks, fetcher, config = SITE_CLO
       }
       return view();
     }),
-    noteHome: (posts, account) => exclusive(async () => {
-      if (account && (await library.settings())?.account === account && await getToken()) {
-        await library.noteHome(posts);
+    cachedHome: account => exclusive(async () => {
+      const settings = await library.settings();
+      if (!account || settings?.account !== account || !await getToken()) return null;
+      const snapshot = (await store.get(HOME_KEY))[HOME_KEY];
+      return snapshot?.owner === accountLibraryKey(settings) ? restoreHome(snapshot) : null;
+    }),
+    noteHome: (home, account) => exclusive(async () => {
+      const settings = await library.settings();
+      if (account && settings?.account === account && await getToken()) {
+        if (home) {
+          const { rows, newCount, divider, history: { time, videos } } = home;
+          await library.noteHome(rows);
+          await store.set({ [HOME_KEY]: { owner: accountLibraryKey(settings), rows, newCount, divider, time, videos } });
+        } else await store.remove(HOME_KEY);
       }
       return view();
     }),
@@ -156,6 +180,7 @@ export function createSite({ storage, pending, locks, fetcher, config = SITE_CLO
       const settings = await library.settings();
       await setToken(null);
       await library.useSync(null);
+      await store.remove(HOME_KEY);
       if (settings) await store.remove(accountLibraryKey(settings));
       await store.remove(LIBRARY_KEY);
       await store.remove(SYNC_SETTINGS_KEY);
