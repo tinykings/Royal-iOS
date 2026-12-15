@@ -27,14 +27,12 @@ release unchanged.
    unpacked** and select **build/royal-companion**. After code changes, rebuild
    and use Chrome's Reload button on the extension.
 3. Sign in to Reddit or YouTube in a normal tab and finish any consent prompts.
-4. Open Royal Companion from Chrome's Extensions menu. Enable each wanted site
-   and accept Chrome's access prompt. **Test** fetches up to 100 posts and reports
-   a count without sending anything to Royal Saved. This works before publication.
-   Compare signed-in and signed-out results and try with third-party cookies
-   blocked. Access depends on Chrome settings and provider responses.
-5. Disable a site in the popup to revoke its access. Reload Royal Saved to clear
-   posts already displayed in that tab. Disabling access does not sign you out
-   of the provider or remove posts you saved to iCloud.
+4. Refresh Home in Royal Saved to include your RSS sites. Open Royal Companion
+   from Chrome’s Extensions menu, choose **Approve** and accept Chrome’s prompt
+   for YouTube, Reddit and the current RSS sites. Refresh Home again.
+5. To revoke access, use Chrome’s extension settings. Reload Royal Saved to clear
+   posts already displayed in that tab. Revoking access leaves your provider
+   accounts signed in and keeps posts you saved to iCloud.
 
 ## Try the website after deployment
 
@@ -58,18 +56,16 @@ Reddit normally, this can add entries to browser history. Home history syncs acr
 Older YouTube pages may fail to
 load even when the first page works. Provider data formats can change.
 
-## RSS in Companion 0.3.1
+## RSS feeds
 
 Open the updated iOS app once to publish its subscription list. In Royal Saved
 open **Settings** to add direct RSS or Atom feed URLs or remove feeds. Refresh
-Home, open the extension popup, choose **Allow all RSS feeds** or allow individual
-sites, then refresh again. The bulk button requests all remaining listed RSS sites
-in one prompt. New hosts need approval after the next refresh. Reddit and YouTube
-stay on their separate toggles because they also enable signed-in reads.
+Home, reopen Royal Companion and choose **Approve** if you added new sites.
+Refresh Home again to load the feeds.
 Only individual HTTPS hosts are requested. Feed requests omit credentials and
 skip responses redirected to another origin. Use the final feed URL for those.
 The popup keeps hostnames in Chrome session storage. Chrome retains granted
-permissions until revoked in the popup or Chrome’s extension settings.
+permissions until revoked in Chrome’s extension settings.
 
 ## Boundaries
 

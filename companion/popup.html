@@ -8,18 +8,18 @@
   main { padding: 18px; }
   h1 { font-size: 20px; margin: 0; }
   p { color: var(--muted); }
-  section { border-top: 1px solid var(--line); padding: 12px 0; }
-  strong { flex: 1; overflow-wrap: anywhere; }
-  button + .actions, .actions + .actions { margin-top: 8px; }
-  button { padding: 5px 12px; font-size: 14px; }
+  button { width: 100%; }
+  button:disabled { cursor: default; }
   a { display: block; margin-top: 8px; font-weight: 600; }
   output { display: block; color: var(--muted); }
   output:not(:empty) { margin-top: 8px; }
 </style>
 <main>
   <h1>Royal Companion</h1>
-  <p>Choose which feeds to share with Royal Saved. Sign in on each site in this Chrome profile, then test the connection.</p>
-  <div id="providers"></div>
+  <p>Approve access to YouTube, Reddit, and your RSS feeds so Royal Saved can load them in Home.</p>
+  <p>Sign in to YouTube and Reddit in this Chrome profile. For new RSS sites, refresh Home first, then reopen this popup to approve them.</p>
+  <button id="approve" disabled>Approve</button>
+  <output id="status"></output>
   <a href="https://royal.tinyk.ing/saved/" target="_blank" rel="noopener">Open Royal Saved ↗</a>
 </main>
 <script type="module" src="popup.mjs"></script>

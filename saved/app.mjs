@@ -252,7 +252,7 @@ function renderSettings() {
   $("#rss-help").textContent = current.unsupportedRSS ? "Update Royal to edit this feed list."
     : !current.rss || current.rss.additionsOnly ? "Open the updated iPhone app with iCloud sync on to bring over your existing feeds."
     : !companion.rss ? "Feeds sync with iPhone. Install or update Royal Companion to read them in Home."
-    : "Feeds sync with iPhone. Allow new sites in Royal Companion after refreshing Home.";
+    : "Feeds sync with iPhone. Refresh Home, then approve new sites in Royal Companion.";
   $("#add-feed").hidden = current.unsupportedRSS;
   const rows = feeds.map(({ url, title }) => {
     const result = rssResults.get(url);
@@ -261,7 +261,7 @@ function renderSettings() {
     const details = element("div");
     details.append(element("strong", null, name), element("small", null, url));
     if (result?.error) details.append(element("small", "rss-error", result.error === "permission"
-      ? "Allow this site in Royal Companion" : "Couldn’t read this feed. Check the feed URL."));
+      ? "Approve access in Royal Companion" : "Couldn’t read this feed. Check the feed URL."));
     const remove = element("button", "secondary", "Remove");
     remove.setAttribute("aria-label", "Remove " + name);
     remove.disabled = current.unsupportedRSS;
@@ -339,7 +339,7 @@ async function refreshHome(initial = false) {
         if (result.posts) articles.push(...result.posts);
       });
       if (resultRSS.results.some(result => result.error === "permission")) {
-        warnings.push("Allow RSS sites in the Royal Companion popup, then refresh.");
+        warnings.push(problem("rss", "permission"));
       }
       if (resultRSS.results.some(result => result.error === "failed")) warnings.push("Check Settings for RSS feeds that failed to load.");
       const unique = new Map(articles.map(post => [post.id, post]));

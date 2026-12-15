@@ -8,8 +8,8 @@ iCloud database, the same `RoyalSavedPost` records iOS writes
 With the optional [Royal Companion](../companion/README.md), desktop Chrome users
 can refresh RSS, Reddit Mix and YouTube Subscriptions. **Settings** manages
 direct RSS and Atom URLs even without Companion. Open the updated iOS app once
-to import the existing iCloud list. After refreshing Home, allow each RSS host
-in Companion 0.3.0 or later and refresh again.
+to import the existing iCloud list. Refresh Home, choose **Approve** in Royal
+Companion to grant access to YouTube, Reddit and your RSS sites, then refresh again.
 The extension handles provider requests. Home mixes the feeds and syncs shown
 post IDs with iOS. New items appear above the previous refresh divider. To include
 recommendations, turn on **Include recommendations** in Royal on iPhone, let it

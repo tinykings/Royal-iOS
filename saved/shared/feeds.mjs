@@ -12,8 +12,8 @@ export function cleanPosts(source, posts) {
 }
 
 export function problem(source, error) {
+  if (error === "permission") return "Choose Approve in Royal Companion, then refresh Home.";
   const { name } = providers[source];
-  if (error === "permission") return `Enable ${name} in the Royal Companion popup.`;
   if (error === "login") return `Sign in to ${name} in this Chrome profile and refresh.`;
   if (error === "partial") return `Some older ${name} posts couldn't load.`;
   if (error === "offline") return "Check Royal Companion and reload this page.";
