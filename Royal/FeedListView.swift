@@ -9,7 +9,7 @@ struct FeedListView: View {
     @State private var redditMedia: MediaSelection?
     @State private var savedOnly = false
     @State private var showingSettings = false
-    @State private var refreshingKeys: [FeedKey]?
+    @State private var isRefreshingHome = false
     @State private var dividerScrollTrigger = false
     @State private var homeIsAtTop = true
     @State private var rowsBeforeRefresh: [HomeFeedRow]?
@@ -73,7 +73,7 @@ struct FeedListView: View {
                             .padding(.vertical, 40)
                             .listRowSeparator(.hidden)
                             .listRowBackground(Color.clear)
-                    } else if refreshingKeys == nil && posts.isEmpty && availableKeys.contains(where: { store.state($0).loading }) {
+                    } else if !isRefreshingHome && posts.isEmpty && availableKeys.contains(where: { store.state($0).loading }) {
                         ProgressView()
                             .frame(maxWidth: .infinity)
                             .listRowSeparator(.hidden)
@@ -112,7 +112,7 @@ struct FeedListView: View {
                 // Pulling down past the top refreshes, with the king coming down into the gap in
                 // place of the system spinner, like the horse from the bottom. Only a drag counts,
                 // so the bounce after a fling leaves it alone.
-                .modifier(FeedRefreshPull(enabled: showingHome && refreshingKeys == nil) {
+                .modifier(FeedRefreshPull(enabled: showingHome && !isRefreshingHome) {
                     Task { await refreshHome() }
                 })
                 .onChange(of: savedOnly) {
@@ -132,20 +132,20 @@ struct FeedListView: View {
                 .navigationBarTitleDisplayMode(.inline)
                 .toolbar {
                     PlainToolbarItem(placement: .principal) {
-                        if let refreshingKeys {
-                            FeedRefreshStatus(items: statusItems(for: refreshingKeys, posts: posts, loggedOut: loggedOut))
-                        } else {
-                            Picker("Feed", selection: $savedOnly) {
-                                Text("Home").tag(false)
-                                Text("Saved").tag(true)
-                            }
-                            .pickerStyle(.segmented)
-                            .frame(width: 160)
+                        Picker("Feed", selection: $savedOnly) {
+                            Text("Home").tag(false)
+                            Text("Saved").tag(true)
                         }
+                        .pickerStyle(.segmented)
+                        .frame(width: 160)
                     }
                     PlainToolbarItem(placement: .topBarLeading) {
                         if savedOnly {
                             SavedOnWebLink()
+                        } else if isRefreshingHome {
+                            ProgressView()
+                                .progressViewStyle(.circular)
+                                .accessibilityLabel("Refreshing Home")
                         }
                     }
                     ToolbarItem(placement: .topBarTrailing) {
@@ -206,40 +206,18 @@ struct FeedListView: View {
     }
 
     private func refreshHome() async {
-        guard refreshingKeys == nil else { return }
-        refreshingKeys = keys
+        guard !isRefreshingHome else { return }
+        isRefreshingHome = true
         // Keep the rows in place until the new-post split is recalculated.
         rowsBeforeRefresh = homeRows(store.shownSplit(keys))
         await store.load(keys, force: true)
         // Leave new posts above the reader unless they scrolled away during the refresh.
-        if homeIsAtTop, rowsBeforeRefresh?.isEmpty == false,
+        if !savedOnly, homeIsAtTop, rowsBeforeRefresh?.isEmpty == false,
            homeRows(store.shownSplit(keys)).contains(where: { $0.id == .divider }) {
             dividerScrollTrigger.toggle()
         }
         rowsBeforeRefresh = nil
-        refreshingKeys = nil
-    }
-
-    private func statusItems(for refreshedKeys: [FeedKey], posts: [FeedPost],
-                             loggedOut: [FeedSource]) -> [FeedRefreshStatus.Item] {
-        return FeedSource.allCases.compactMap { source in
-            let states = refreshedKeys.filter { $0.source == source }.map { store.state($0) }
-            guard !states.isEmpty else { return nil }
-
-            let phase: FeedRefreshStatus.Phase
-            if loggedOut.contains(source) {
-                phase = .signedOut
-            } else if states.contains(where: { $0.loading }) {
-                phase = .loading
-            } else if states.allSatisfy({ $0.error != nil }) {
-                phase = .failed
-            } else if states.contains(where: { $0.error != nil }) {
-                phase = .partial
-            } else {
-                phase = .done(posts.lazy.filter { $0.source == source }.count)
-            }
-            return FeedRefreshStatus.Item(source: source, phase: phase)
-        }
+        isRefreshingHome = false
     }
 
     private func postRow(_ post: FeedPost) -> some View {
@@ -695,84 +673,6 @@ private enum HomeFeedRow: Identifiable {
         case .divider: .divider
         }
     }
-}
-
-// Rotate one source at a time without invalidating the feed on every tick.
-private struct FeedRefreshStatus: View {
-    enum Phase {
-        case loading, done(Int), partial, failed, signedOut
-
-        var detail: String {
-            switch self {
-            case .loading: "Refreshing…"
-            case .done(let count): count == 1 ? "1 post" : "\(count) posts"
-            case .partial: "Partial"
-            case .failed: "Failed"
-            case .signedOut: "Signed out"
-            }
-        }
-    }
-
-    struct Item: Identifiable {
-        let source: FeedSource
-        let phase: Phase
-        var id: FeedSource { source }
-        var description: String { "\(source.title) · \(phase.detail)" }
-    }
-
-    let items: [Item]
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @State private var index = 0
-
-    var body: some View {
-        ZStack {
-            if !items.isEmpty {
-                let item = items[index % items.count]
-                HStack(spacing: 6) {
-                    icon(item.phase)
-                    Text(item.description)
-                }
-                .id(item.id)
-                .transition(reduceMotion ? .identity : .push(from: .trailing))
-            } else {
-                ProgressView("Syncing…")
-            }
-        }
-        .font(.subheadline.weight(.medium))
-        .lineLimit(1)
-        .minimumScaleFactor(0.75)
-        .frame(width: 200, height: 32)
-        .clipped()
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel(items.isEmpty ? "Syncing" : items.map(\.description).joined(separator: ", "))
-        .task(id: items.count) {
-            guard items.count > 1 else { return }
-            while !Task.isCancelled {
-                do { try await Task.sleep(for: .seconds(1.4)) } catch { return }
-                withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.28)) {
-                    index = (index + 1) % items.count
-                }
-            }
-        }
-    }
-
-    @ViewBuilder
-    private func icon(_ phase: Phase) -> some View {
-        switch phase {
-        case .loading:
-            ProgressView()
-                .controlSize(.mini)
-        case .done:
-            Image(systemName: "checkmark.circle.fill")
-                .foregroundStyle(.green)
-        case .failed, .partial:
-            Image(systemName: "exclamationmark.triangle.fill")
-                .foregroundStyle(.orange)
-        case .signedOut:
-            Image(systemName: "person.crop.circle")
-        }
-    }
-
 }
 
 // Comes in from the edge the feed is pulled away from: from the bottom, the horse fills with
