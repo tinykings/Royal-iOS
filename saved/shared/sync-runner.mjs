@@ -65,7 +65,7 @@ export async function runSync({ api, library, now = () => Date.now() }) {
       if (!changes.moreComing) break;
     }
 
-    const plan = planPush(state);
+    const plan = planPush(state, round === 0);
     if (plan.length === 0) break;
     let retry = false;
     for (let start = 0; start < plan.length; start += PUSH_BATCH) {

@@ -45,6 +45,19 @@ with a higher version rather than misreading or overwriting them.
 Unsaving writes `isSaved = 0`; records are never deleted, so a stale client can't
 resurrect them. Saved lists show `isSaved = 1` newest `savedAt` first.
 
+Older v1 clients validate `post` before accepting an unsave. Replace its contents
+with this placeholder, using the actual post ID. The URL is never displayed.
+
+```json
+{"id":"t3_abc123","source":"rss","title":"","url":"https://royal.invalid/","commentsUrl":"","label":""}
+```
+
+Clients strip old unsaved content locally on load and replay the zone once when
+migrating a library with legacy unsaves. Each sync can compact up to 25 confirmed
+legacy tombstones using their server change tags and original timestamps.
+Cleanup yields to local edits and newer server revisions. It never creates a
+record or retries a conflict as a user unsave.
+
 ### `RoyalSeen`: single record `seen`
 
 | | |

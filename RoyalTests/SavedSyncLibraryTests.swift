@@ -11,7 +11,7 @@ final class SavedSyncLibraryTests: XCTestCase {
                  publishedAt: nil, nsfw: nil)
     }
 
-    func testSavingAndUnsavingLeavesATombstoneWithThePost() {
+    func testSavingAndUnsavingLeavesOnlyACompatiblePlaceholder() {
         var library = SavedSyncLibrary()
         library.setSaved(post("a"), true, now: Date(timeIntervalSince1970: 1000))
         XCTAssertEqual(library.savedPosts.map(\.post.id), ["a"])
@@ -19,8 +19,54 @@ final class SavedSyncLibraryTests: XCTestCase {
         library.setSaved(post("a"), false, now: Date(timeIntervalSince1970: 2000))
         XCTAssertTrue(library.savedPosts.isEmpty)
         XCTAssertEqual(library.entries["a"]?.isSaved, false)
-        XCTAssertEqual(library.entries["a"]?.post.title, "Title a")
+        XCTAssertEqual(library.entries["a"]?.post.title, "")
+        XCTAssertEqual(library.entries["a"]?.post.url, "https://royal.invalid/")
         XCTAssertEqual(library.entries["a"]?.savedAt, "1970-01-01T00:33:20.000Z")
+    }
+
+    func testLegacyTombstonesAreCompactedAndRecheckedBeforeWriting() throws {
+        var library = SavedSyncLibrary()
+        let timestamp = "2026-11-10T22:04:05.123Z"
+        library.entries["a"] = SyncedSave(post: post("a"), savedAt: timestamp, isSaved: false)
+        library.changeToken = Data([1])
+        library = try JSONDecoder().decode(SavedSyncLibrary.self, from: JSONEncoder().encode(library))
+        XCTAssertNil(library.changeToken)
+        XCTAssertTrue(library.compactions.isEmpty)
+        XCTAssertEqual(library.entries["a"]?.post.title, "")
+
+        let legacy = try XCTUnwrap(SavedSyncCodec.decode(recordName: "saved.a", postID: "a",
+            post: SavedSyncCodec.encodePost(post("a")), savedAt: timestamp, isSaved: 0, schemaVersion: 1))
+        library.applyRemote(postID: "a", save: legacy, systemFields: Data([2]))
+        XCTAssertEqual(library.compactions, ["a"])
+        XCTAssertEqual(library.pendingCount, 0)
+        let compact = try XCTUnwrap(SavedSyncCodec.decode(recordName: "saved.a", postID: "a",
+            post: SavedSyncCodec.encodePost(legacy.post), savedAt: timestamp, isSaved: 0, schemaVersion: 1))
+        XCTAssertNil(compact.needsCompaction)
+        XCTAssertEqual(compact.savedAt, timestamp)
+        XCTAssertEqual(compact.post.title, "")
+
+        library.setSaved(post("a"), true)
+        library.finishCompaction(postID: "a", systemFields: Data([3]))
+        XCTAssertEqual(library.pendingCount, 1)
+        XCTAssertEqual(library.savedPosts.first?.post.title, "Title a")
+        XCTAssertTrue(library.compactions.isEmpty)
+    }
+
+    func testCleanupYieldsToANewerServerRecord() {
+        var library = SavedSyncLibrary()
+        let timestamp = "2026-11-10T22:04:05.123Z"
+        for i in 0..<26 {
+            let id = "p" + String(i)
+            let entry = SyncedSave(post: SavedSyncCodec.tombstone(id), savedAt: timestamp,
+                                   isSaved: false, needsCompaction: true)
+            library.applyRemote(postID: id, save: entry, systemFields: Data([1]))
+        }
+        XCTAssertEqual(library.compactions.count, 25)
+        library.applyRemote(postID: "p0", save: nil, systemFields: Data([2]))
+        let saved = SyncedSave(post: post("p1"), savedAt: timestamp, isSaved: true)
+        library.applyRemote(postID: "p1", save: saved, systemFields: Data([3]))
+        XCTAssertEqual(library.compactions.count, 24)
+        XCTAssertEqual(library.savedPosts.first?.post.id, "p1")
     }
 
     func testSavedPostsAreNewestFirst() {

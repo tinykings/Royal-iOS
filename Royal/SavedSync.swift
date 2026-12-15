@@ -268,7 +268,7 @@ final class SavedSync: ObservableObject {
         if !library.zoneReady { try await ensureZone(database) }
 
         var pulled = 0, pushed = 0, failed = 0
-        for _ in 0..<4 {
+        for round in 0..<4 {
             pulled += try await pull(database)
             // Import this phone’s existing choice only if no device published one.
             if library.homePreferences == nil {
@@ -286,20 +286,28 @@ final class SavedSync: ObservableObject {
                 }
             }
             if let rev = library.homeDirty { pending.append(.home(rev: rev)) }
+            if round == 0 {
+                pending += library.compactions.map { PushItem.compact(postID: $0) }
+            }
             if pending.isEmpty { break }
             var retry = false
             for start in stride(from: 0, to: pending.count, by: 100) {
-                let batch = Array(pending[start..<min(start + 100, pending.count)])
-                let records = batch.compactMap { record(for: $0) }
+                // A user edit during an earlier batch can supersede planned cleanup.
+                let batch = pending[start..<min(start + 100, pending.count)].compactMap { item in
+                    record(for: item).map { (item, $0) }
+                }
+                guard !batch.isEmpty else { continue }
                 let result = try await database.modifyRecords(
-                    saving: records, deleting: [], savePolicy: .ifServerRecordUnchanged, atomically: false)
-                for item in batch {
+                    saving: batch.map { $0.1 }, deleting: [], savePolicy: .ifServerRecordUnchanged, atomically: false)
+                for (item, _) in batch {
                     let id = CKRecord.ID(recordName: item.recordName, zoneID: Self.zoneID)
                     switch result.saveResults[id] ?? .failure(CKError(.internalError)) {
                     case .success(let saved):
                         switch item {
                         case .saved(let postID, let rev):
                             library.pushSucceeded(postID: postID, rev: rev, systemFields: Self.archive(saved))
+                        case .compact(let postID):
+                            library.finishCompaction(postID: postID, systemFields: Self.archive(saved))
                         case .rss(let backup):
                             library.rssSystemFields = Self.archive(saved)
                             library.rssSnapshot = backup
@@ -316,6 +324,9 @@ final class SavedSync: ObservableObject {
                     case .failure(let error as CKError) where error.code == .serverRecordChanged:
                         // Seen needs nothing more: the newer revision is merged below and sent again.
                         if case .saved(let postID, _) = item { library.pushConflicted(postID: postID) }
+                        if case .compact(let postID) = item {
+                            library.finishCompaction(postID: postID, systemFields: nil)
+                        }
                         if let server = error.serverRecord { apply(server) }
                         retry = true
                     case .failure(let error as CKError) where Self.isZoneMissing(error):
@@ -340,13 +351,14 @@ final class SavedSync: ObservableObject {
 
     private enum PushItem {
         case saved(postID: String, rev: Int)
+        case compact(postID: String)
         case seen(rev: Int)
         case rss(RSSFeed.Backup)
         case home(rev: Int)
 
         var recordName: String {
             switch self {
-            case .saved(let postID, _): SavedSyncCodec.recordName(postID)
+            case .saved(let postID, _), .compact(let postID): SavedSyncCodec.recordName(postID)
             case .seen: SeenSyncCodec.recordName
             case .rss: SavedSync.rssName
             case .home: SavedSync.homeName
@@ -452,6 +464,10 @@ final class SavedSync: ObservableObject {
     private func record(for item: PushItem) -> CKRecord? {
         switch item {
         case .saved(let postID, _): return record(for: postID)
+        case .compact(let postID):
+            guard library.entries[postID]?.needsCompaction == true, library.dirty[postID] == nil,
+                  let record = record(for: postID), record.recordChangeTag != nil else { return nil }
+            return record
         case .rss(let backup):
             guard let data = try? JSONEncoder().encode(backup) else { return nil }
             let id = CKRecord.ID(recordName: Self.rssName, zoneID: Self.zoneID)

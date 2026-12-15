@@ -67,6 +67,11 @@ const str = value => ({ value, type: "STRING" });
 const int = value => ({ value, type: "INT64" });
 const ISO_DATE = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d{1,3})?Z$/;
 
+// Older v1 clients require a decodable post even when isSaved is zero.
+function tombstone(id) {
+  return { id, source: "rss", title: "", url: "https://royal.invalid/", commentsUrl: "", label: "" };
+}
+
 function recordFor(state, recordName) {
   if (recordName === "rssFeeds") return { recordType: "RoyalAllSnapshot", fields: {
     snapshot: str(JSON.stringify(state.rss)), schemaVersion: int(SCHEMA_VERSION),
@@ -78,7 +83,7 @@ function recordFor(state, recordName) {
   const postID = recordName.slice(PREFIX.length);
   const entry = state.saved[postID];
   return { recordType: SAVED_RECORD_TYPE, fields: {
-    postID: str(postID), post: str(JSON.stringify(entry.post)), savedAt: str(entry.savedAt),
+    postID: str(postID), post: str(JSON.stringify(entry.isSaved ? entry.post : tombstone(postID))), savedAt: str(entry.savedAt),
     isSaved: int(entry.isSaved ? 1 : 0), schemaVersion: int(SCHEMA_VERSION),
   } };
 }
@@ -93,10 +98,20 @@ export function decodeRecord(record) {
   if (!(field(record, "schemaVersion") <= SCHEMA_VERSION)) return null;
   if (record.recordType !== SAVED_RECORD_TYPE || !record.recordName.startsWith(PREFIX)) return null;
   const postID = field(record, "postID");
-  const post = normalizePost(parse(field(record, "post")));
+  const raw = parse(field(record, "post"));
+  const post = normalizePost(raw);
   const savedAt = field(record, "savedAt");
   if (record.recordName !== savedRecordName(postID) || !post || post.id !== postID || !ISO_DATE.test(savedAt ?? "")) return null;
-  return { postID, entry: { post, savedAt: new Date(savedAt).toISOString(), isSaved: field(record, "isSaved") === 1 } };
+  const flag = field(record, "isSaved");
+  if (![0, 1].includes(flag) || !Number.isFinite(Date.parse(savedAt))) return null;
+  const entry = { savedAt: new Date(savedAt).toISOString(), isSaved: flag === 1 };
+  if (entry.isSaved) entry.post = post;
+  else {
+    const stub = tombstone(postID);
+    if (Object.keys(raw).length !== Object.keys(stub).length ||
+        Object.keys(stub).some(key => raw[key] !== stub[key])) entry.needsCompaction = true;
+  }
+  return { postID, entry };
 }
 
 // --- Applying remote changes ------------------------------------------------------
@@ -171,7 +186,10 @@ export function applyRemoteChanges(state, records) {
     }
     const decoded = decodeRecord(record);
     if (typeof record.recordChangeTag === "string") sync.tags[name] = record.recordChangeTag;
+    // Never reuse a cleanup request with an unknown or newer revision.
+    if (next.saved[postID]?.needsCompaction) delete next.saved[postID].needsCompaction;
     if (!decoded) continue;
+    if (typeof record.recordChangeTag !== "string" || !record.recordChangeTag) delete decoded.entry.needsCompaction;
     const pending = sync.dirty.saved[decoded.postID];
     if (pending?.mode === "import") delete sync.dirty.saved[decoded.postID];
     if (!pending || pending.mode === "import") next.saved[decoded.postID] = decoded.entry;
@@ -184,14 +202,23 @@ export function applyRemoteChanges(state, records) {
 // The conditional writes for every pending intention: update when the record's
 // revision is known, otherwise create (which fails with EXISTS if another client
 // created it first).
-export function planPush(state) {
+export function planPush(state, compact = true) {
   const { dirty, tags } = state.sync;
   const items = Object.entries(dirty.saved).filter(([postID]) => state.saved[postID])
     .map(([postID, mark]) => ({ name: savedRecordName(postID), mark, postID }));
   if (dirty.rss && !state.sync.unsupportedRSS) items.push({ name: "rssFeeds", mark: dirty.rss });
   if (dirty.seen && !state.sync.unsupportedSeen) items.push({ name: "seen", mark: dirty.seen });
+  if (compact) {
+    let remaining = 25;
+    for (const [postID, entry] of Object.entries(state.saved)) {
+      const name = savedRecordName(postID);
+      if (!entry.needsCompaction || entry.isSaved || dirty.saved[postID] || !tags[name]) continue;
+      items.push({ name, postID });
+      if (--remaining === 0) break;
+    }
+  }
   return items.map(({ name, mark, postID }) => ({
-    postID, rev: mark.rev,
+    postID, rev: mark?.rev, cleanup: !mark,
     operation: {
       operationType: tags[name] ? "update" : "create",
       record: { recordName: name, ...recordFor(state, name), ...(tags[name] ? { recordChangeTag: tags[name] } : {}) },
@@ -216,12 +243,14 @@ export function applyPushResults(state, plan, results) {
     const clear = () => { delete marks[key]; };
     if (!result.serverErrorCode && result.recordName === name && typeof result.recordChangeTag === "string") {
       sync.tags[name] = result.recordChangeTag;
+      if (item.cleanup) delete next.saved[postID]?.needsCompaction;
       // Changed again while this push was in flight: keep it pending.
-      if (mark()?.rev === item.rev) clear();
+      else if (mark()?.rev === item.rev) clear();
     } else if (["CONFLICT", "EXISTS"].includes(result.serverErrorCode)) {
       // Another client wrote first. An import yields to it; anything else is
       // reapplied once the next pull brings the newer revision.
-      if (mark()?.mode === "import") clear();
+      if (item.cleanup) delete next.saved[postID]?.needsCompaction;
+      else if (mark()?.mode === "import") clear();
       retry = true;
     } else failed++;
   });

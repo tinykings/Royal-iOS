@@ -23,6 +23,19 @@ export function createLibrary({ storage, now = () => Date.now(), onChange = () =
   const load = async key => {
     const { [key]: stored } = await storage.get(key);
     if (stored?.version !== 1) return null;
+    // Drop legacy payloads even offline. Replay once to verify which server
+    // revisions still need cleanup before scheduling conditional updates.
+    let migrated = false;
+    for (const entry of Object.values(stored.saved)) {
+      if (entry.isSaved === false && entry.post) {
+        delete entry.post;
+        migrated = true;
+      }
+    }
+    if (migrated) {
+      if (stored.sync) stored.sync.syncToken = null;
+      await storage.set({ [key]: stored });
+    }
     // Early Royal Saved builds shared the desktop library's two-array format.
     // A failed Home replay may already have advanced the migration flag. Check
     // the actual shape on every read and persist it with the next normal write.

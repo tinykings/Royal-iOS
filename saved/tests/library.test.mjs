@@ -28,7 +28,7 @@ test("legacy imported videos remain ordinary saved videos", () => {
   assert.equal(savedPosts(state)[0].videoId, video.videoId);
   state = setSaved(state, video, false);
   assert.deepEqual(savedPosts(state), []);
-  assert.equal("watchLater" in state.saved[video.id].post, false);
+  assert.equal(state.saved[video.id].post, undefined);
 });
 
 function memoryStorage() {

@@ -21,6 +21,8 @@ struct SyncedSave: Codable {
     // ISO 8601 UTC with milliseconds: the last save or unsave.
     var savedAt: String
     var isSaved: Bool
+    // Only set after reading a legacy tombstone from CloudKit.
+    var needsCompaction: Bool?
 }
 
 struct SavedSyncLibrary: Codable {
@@ -94,6 +96,13 @@ struct SavedSyncLibrary: Codable {
         rssSnapshot = try c.decodeIfPresent(RSSFeed.Backup.self, forKey: .rssSnapshot)
         rssSystemFields = try c.decodeIfPresent(Data.self, forKey: .rssSystemFields)
         rssSupported = try c.decodeIfPresent(Bool.self, forKey: .rssSupported) ?? true
+        // Replay once to verify legacy tombstones against the server before
+        // cleanup. A cached change tag alone may belong to an unreadable record.
+        let legacy = entries.compactMap { id, entry in
+            !entry.isSaved && entry.post.url != SavedSyncCodec.placeholderURL ? id : nil
+        }
+        for id in legacy { entries[id]?.post = SavedSyncCodec.tombstone(id) }
+        if !legacy.isEmpty { changeToken = nil }
         // Older releases could advance past the subscription record.
         if !c.contains(.rssSupported) { changeToken = nil }
         zoneReady = try c.decode(Bool.self, forKey: .zoneReady)
@@ -122,12 +131,19 @@ struct SavedSyncLibrary: Codable {
             .sorted { $0.postID < $1.postID }
     }
 
+    // Maintenance is never a user intention. Only update known revisions.
+    var compactions: [String] {
+        Array(entries.lazy.filter { id, entry in
+            entry.needsCompaction == true && !entry.isSaved && self.dirty[id] == nil && self.systemFields[id] != nil
+        }.prefix(25).map { $0.key })
+    }
+
     mutating func setSaved(_ post: FeedPost, _ isSaved: Bool, now: Date = Date()) {
         guard let post = SavedSyncCodec.sanitized(post) else { return }
         let existing = entries[post.id]
         if existing?.isSaved == isSaved { return }
         rev += 1
-        entries[post.id] = SyncedSave(post: isSaved ? post : existing?.post ?? post,
+        entries[post.id] = SyncedSave(post: isSaved ? post : SavedSyncCodec.tombstone(post.id),
                                       savedAt: SavedSyncCodec.iso(now), isSaved: isSaved)
         dirty[post.id] = Mark(rev: rev, mode: .set)
     }
@@ -151,7 +167,11 @@ struct SavedSyncLibrary: Codable {
     // its revision is still kept so a pending write can succeed.
     mutating func applyRemote(postID: String, save: SyncedSave?, systemFields fields: Data?) {
         if let fields { systemFields[postID] = fields }
-        guard let save else { return }
+        guard var save else {
+            entries[postID]?.needsCompaction = nil
+            return
+        }
+        if fields == nil { save.needsCompaction = nil }
         let pending = dirty[postID]
         if pending?.mode == .import { dirty[postID] = nil }
         if pending == nil || pending?.mode == .import { entries[postID] = save }
@@ -162,6 +182,11 @@ struct SavedSyncLibrary: Codable {
     mutating func applyRemoteDeletion(postID: String) {
         systemFields[postID] = nil
         if dirty[postID] == nil { entries[postID] = nil }
+    }
+
+    mutating func finishCompaction(postID: String, systemFields fields: Data?) {
+        if let fields { systemFields[postID] = fields }
+        entries[postID]?.needsCompaction = nil
     }
 
     mutating func pushSucceeded(postID: String, rev pushedRev: Int, systemFields fields: Data?) {
@@ -324,6 +349,15 @@ enum SavedSyncCodec {
                         recommended: post.recommended)
     }
 
+    // Older v1 clients require a decodable post, even for unsaves.
+    static let placeholderURL = "https://royal.invalid/"
+
+    static func tombstone(_ id: String) -> FeedPost {
+        FeedPost(source: .rss, id: id, title: "", url: placeholderURL, commentsUrl: "", label: "",
+                 score: nil, comments: nil, created: nil, image: nil, imageAspect: nil,
+                 videoId: nil, published: nil, publishedAt: nil, nsfw: nil)
+    }
+
     static func encodePost(_ post: FeedPost) -> String {
         let data = (try? JSONEncoder().encode(post)) ?? Data("{}".utf8)
         return String(decoding: data, as: UTF8.self)
@@ -339,6 +373,12 @@ enum SavedSyncCodec {
               let decoded = try? JSONDecoder().decode(FeedPost.self, from: data),
               let clean = sanitized(decoded), clean.id == postID,
               let savedAt, let date = date(savedAt) else { return nil }
-        return SyncedSave(post: clean, savedAt: iso(date), isSaved: isSaved == 1)
+        if isSaved == 1 { return SyncedSave(post: clean, savedAt: iso(date), isSaved: true) }
+        guard isSaved == 0 else { return nil }
+        let stub = tombstone(postID)
+        let fields = try? JSONDecoder().decode([String: String].self, from: data)
+        let compact = fields == ["id": postID, "source": "rss", "title": "", "url": placeholderURL,
+                                 "commentsUrl": "", "label": ""]
+        return SyncedSave(post: stub, savedAt: iso(date), isSaved: false, needsCompaction: compact ? nil : true)
     }
 }

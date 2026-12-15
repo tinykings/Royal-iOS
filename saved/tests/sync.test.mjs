@@ -74,6 +74,10 @@ test("saves and unsaves sync both ways; the last accepted intention wins a confl
   await a.library.setSaved(post("hn", "x"), false);
   await b.library.setSaved(post("hn", "y"), true);
   await a.sync();
+  const unsaved = server.records("_u").find(r => r.recordName === "saved.x");
+  assert.equal(unsaved.fields.isSaved.value, 0);
+  assert.equal(JSON.parse(unsaved.fields.post.value).title, "");
+  assert.equal(decodeRecord(unsaved).entry.post, undefined);
   await b.library.setSaved(post("hn", "x"), false);
   await b.library.setSaved(post("hn", "x"), true);
   const outcome = await b.sync();
@@ -162,4 +166,70 @@ test("concurrent Home refreshes retry a conflicting history write with both devi
   assert.equal((await a.sync()).pending, 0);
   await b.sync();
   assert.deepEqual((await b.library.view()).seen, { ids: ["yt_b", "t3_a"], sources: ["youtube", "reddit"] });
+});
+
+function legacyUnsave(id) {
+  return { operationType: "create", record: {
+    recordName: "saved." + id, recordType: "RoyalSavedPost", fields: {
+      postID: { value: id, type: "STRING" },
+      post: { value: JSON.stringify(post("reddit", id)), type: "STRING" },
+      savedAt: { value: "2026-11-10T22:04:05.123Z", type: "STRING" },
+      isSaved: { value: 0, type: "INT64" }, schemaVersion: { value: 1, type: "INT64" },
+    },
+  } };
+}
+
+test("cached unsaves compact offline, then CloudKit cleanup runs in bounded batches", async () => {
+  const server = fakeCloudKit();
+  server.signIn("a", "_u");
+  const a = device(server, { token: "a" });
+  await a.enable();
+  await a.api.modifySyncRecords(Array.from({ length: 26 }, (_, i) => legacyUnsave("p" + i)));
+  const key = accountLibraryKey(await a.library.settings());
+  const cached = a.storage.values[key];
+  cached.sync.syncToken = (await a.api.zoneChanges(null)).syncToken;
+  cached.saved.p0 = { post: post("reddit", "p0"), isSaved: false, savedAt: "2026-11-10T22:04:05.123Z" };
+  await a.library.view();
+  assert.equal(a.storage.values[key].saved.p0.post, undefined);
+  assert.equal((await a.sync()).pushed, 25);
+  assert.equal((await a.sync()).pushed, 1);
+  assert.equal((await a.sync()).pushed, 0);
+  for (const { fields } of server.records("_u")) {
+    assert.equal(fields.savedAt.value, cached.saved.p0.savedAt);
+    assert.equal(fields.isSaved.value, 0);
+    assert.deepEqual(JSON.parse(fields.post.value), {
+      id: fields.postID.value, source: "rss", title: "", url: "https://royal.invalid/", commentsUrl: "", label: "",
+    });
+  }
+  assert.deepEqual(await a.ids(), []);
+});
+
+test("cleanup yields to a re-save between the pull and the conditional update", async () => {
+  const server = fakeCloudKit();
+  server.signIn("a", "_u"); server.signIn("b", "_u");
+  const a = device(server, { token: "a" }), b = device(server, { token: "b" });
+  await a.enable(); await b.enable();
+  await a.api.modifySyncRecords([legacyUnsave("x")]);
+  await b.library.setSaved(post("reddit", "x"), true);
+  const modify = a.api.modifySyncRecords.bind(a.api);
+  a.api.modifySyncRecords = async operations => {
+    await b.sync();
+    return modify(operations);
+  };
+  assert.equal((await a.sync()).pushed, 0);
+  assert.deepEqual(await a.ids(), ["x"]);
+  assert.equal(server.records("_u")[0].fields.isSaved.value, 1);
+});
+
+test("cleanup skips unknown schemas and malformed unsaves", async () => {
+  const server = fakeCloudKit();
+  server.signIn("a", "_u");
+  const a = device(server, { token: "a" });
+  await a.enable();
+  const future = legacyUnsave("future"), malformed = legacyUnsave("malformed");
+  future.record.fields.schemaVersion.value = 2;
+  delete malformed.record.fields.isSaved;
+  await a.api.modifySyncRecords([future, malformed]);
+  assert.equal((await a.sync()).pushed, 0);
+  assert.deepEqual(server.records("_u").map(r => r.fields), [future.record.fields, malformed.record.fields]);
 });

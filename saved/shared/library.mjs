@@ -4,7 +4,7 @@
 export function emptyState() {
   return {
     version: 1,
-    // postID -> { post, savedAt (ISO 8601), isSaved }. Unsaves stay as tombstones.
+    // postID -> { post?, savedAt (ISO 8601), isSaved }. Unsaves stay as tombstones.
     saved: {},
   };
 }
@@ -43,10 +43,9 @@ export function setSaved(state, post, isSaved, now = new Date()) {
   if (!normalized) throw new Error("Invalid post.");
   const existing = state.saved[normalized.id];
   if (Boolean(existing?.isSaved) === isSaved) return state;
-  return {
-    ...state,
-    saved: { ...state.saved, [normalized.id]: { post: isSaved ? normalized : existing?.post ?? normalized, savedAt: now.toISOString(), isSaved } },
-  };
+  const entry = { savedAt: now.toISOString(), isSaved };
+  if (isSaved) entry.post = normalized;
+  return { ...state, saved: { ...state.saved, [normalized.id]: entry } };
 }
 
 // Newest first, tombstones left out.
