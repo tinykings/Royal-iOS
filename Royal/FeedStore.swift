@@ -29,6 +29,9 @@ enum FeedKey: Hashable, Codable {
 
 struct FeedState {
     var posts: [FeedPost] = []
+    // Session-specific YouTube commands, kept with Recommended and out of saved posts.
+    var notInterestedTokens: [String: String] = [:]
+    var redditHome: RedditHomePage?
     var error: String?
     var loading = false
     var loaded = false
@@ -149,8 +152,67 @@ final class FeedStore: ObservableObject {
     // Why the last subscribe or unsubscribe failed, until it's dismissed.
     @Published var subscribeError: String?
 
+    @Published private(set) var markingNotInterested: Set<String> = []
+    @Published var notInterestedError: String?
+    // Also filter a refresh that started before YouTube confirmed the feedback.
+    private var dismissedRecommendations: Set<String> = []
     private var recommendationAccountVersion = 0
     private var redditAccountVersion = 0
+
+    func canMarkNotInterested(_ post: FeedPost) -> Bool {
+        post.source == .youtube && post.recommended == true && state(.youtubeHome).notInterestedTokens[post.id] != nil
+    }
+
+    func markNotInterested(_ post: FeedPost) async {
+        guard canMarkNotInterested(post), let token = state(.youtubeHome).notInterestedTokens[post.id],
+              markingNotInterested.insert(post.id).inserted else { return }
+        let accountVersion = recommendationAccountVersion
+        defer { markingNotInterested.remove(post.id) }
+        do {
+            try await session.markNotInterested(feedbackToken: token)
+            guard accountVersion == recommendationAccountVersion else { return }
+            dismissedRecommendations.insert(post.id)
+            var feed = state(.youtubeHome)
+            feed.posts.removeAll { $0.id == post.id }
+            feed.notInterestedTokens.removeValue(forKey: post.id)
+            feeds[.youtubeHome] = feed
+            saveCache()
+        } catch {
+            guard accountVersion == recommendationAccountVersion else { return }
+            notInterestedError = error.localizedDescription
+        }
+    }
+
+    @Published private(set) var sendingRedditFeedback = false
+    @Published var redditFeedbackError: String?
+    private var dismissedRedditCommunities: Set<String> = []
+
+    func canShowFewerRedditPosts(like post: FeedPost) -> Bool {
+        let feed = state(.redditHome)
+        return post.source == .reddit && post.recommended == true && feed.redditHome != nil
+            && feed.posts.contains { $0.id == post.id }
+    }
+
+    func showFewerRedditPosts(like post: FeedPost) async {
+        guard !sendingRedditFeedback, canShowFewerRedditPosts(like: post),
+              let home = state(.redditHome).redditHome else { return }
+        sendingRedditFeedback = true
+        let accountVersion = redditAccountVersion
+        defer { sendingRedditFeedback = false }
+        do {
+            try await home.showFewerPosts(like: post)
+            guard accountVersion == redditAccountVersion else { return }
+            let community = post.label.lowercased()
+            dismissedRedditCommunities.insert(community)
+            var current = state(.redditHome)
+            current.posts.removeAll { $0.label.lowercased() == community }
+            feeds[.redditHome] = current
+            saveCache()
+        } catch {
+            guard accountVersion == redditAccountVersion else { return }
+            redditFeedbackError = error.localizedDescription
+        }
+    }
 
     // Whether the account follows the video's channel, as far as the app knows: changed here,
     // or with a video in the subscriptions feed.
@@ -228,26 +290,34 @@ final class FeedStore: ObservableObject {
         let accountVersion = recommendationAccountVersion
         let redditVersion = redditAccountVersion
         do {
-            var posts = key == .rss ? try await fetchRSS() : try await session.posts(key)
+            let page = key == .rss ? try await fetchRSS() : try await session.posts(key)
             guard key.source != .reddit || redditVersion == redditAccountVersion else { return }
+            var posts = page.posts
+            var notInterestedTokens = page.notInterestedTokens
             // YouTube's Home mostly reshuffles below its first videos, which is all that fits on
             // screen, so videos the last fetch didn't have go first.
             if key == .youtubeHome {
                 guard accountVersion == recommendationAccountVersion else { return }
+                posts.removeAll { dismissedRecommendations.contains($0.id) }
+                notInterestedTokens = notInterestedTokens.filter { !dismissedRecommendations.contains($0.key) }
                 let known = Set(state.posts.map(\.id))
                 posts = posts.filter { !known.contains($0.id) } + posts.filter { known.contains($0.id) }
+            }
+            if key == .redditHome {
+                posts.removeAll { dismissedRedditCommunities.contains($0.label.lowercased()) }
             }
             if key.isRecommendation {
                 for index in posts.indices { posts[index].recommended = true }
             }
-            feeds[key] = FeedState(posts: posts, loaded: true, loadedAt: Date())
+            feeds[key] = FeedState(posts: posts, notInterestedTokens: notInterestedTokens,
+                                   redditHome: page.redditHome, loaded: true, loadedAt: Date())
         } catch {
             // Keep earlier posts visible when a refresh fails.
             guard key != .youtubeHome || accountVersion == recommendationAccountVersion else { return }
             guard key.source != .reddit || redditVersion == redditAccountVersion else { return }
             let current = self.state(key)
-            feeds[key] = FeedState(posts: current.posts, error: error.localizedDescription,
-                                   loaded: true, loadedAt: current.loadedAt)
+            feeds[key] = FeedState(posts: current.posts, notInterestedTokens: current.notInterestedTokens,
+                                   redditHome: current.redditHome, error: error.localizedDescription, loaded: true, loadedAt: current.loadedAt)
         }
         loggedIn[key.source] = await session.isLoggedIn(key.source)
     }
@@ -436,7 +506,7 @@ final class FeedStore: ObservableObject {
 
     // Every feed at once, newest items first. A feed that fails leaves the rest showing,
     // and its error shows in the feed list; it's an error for RSS only when all fail.
-    private func fetchRSS() async throws -> [FeedPost] {
+    private func fetchRSS() async throws -> FeedSession.Page {
         let list = rssFeeds
         // One task per feed, all running at once, awaited in turn. Not a task group: on iOS 27
         // a group's finishing child crashed Royal at launch (in swift::TaskGroup::offer).
@@ -488,7 +558,7 @@ final class FeedStore: ObservableObject {
         var seenIDs = Set<String>()
         let newest = posts.filter { seenIDs.insert($0.id).inserted }
             .sorted { ($0.created ?? 0) > ($1.created ?? 0) }
-        return Array(newest.prefix(100))
+        return FeedSession.Page(posts: Array(newest.prefix(100)))
     }
 
     // MARK: Accounts
@@ -497,10 +567,14 @@ final class FeedStore: ObservableObject {
     func logOut(_ source: FeedSource) async {
         if source == .reddit {
             redditAccountVersion &+= 1
+            dismissedRedditCommunities.removeAll()
+            redditFeedbackError = nil
             feeds[.redditHome] = FeedState()
         }
         if source == .youtube {
             recommendationAccountVersion &+= 1
+            dismissedRecommendations.removeAll()
+            notInterestedError = nil
             feeds[.youtubeHome] = FeedState()
         }
         await session.logOut(source)

@@ -182,6 +182,60 @@ export function parseRedditHome(document, limit) {
   return posts;
 }
 
+// Use the exact feedback item on the rendered post. Reddit owns the account request.
+export async function showFewerRedditPosts(document, postID, wait = (ms) => new Promise(resolve => setTimeout(resolve, ms))) {
+  const post = Array.from(document.querySelectorAll("shreddit-post")).find(
+    card => (card.id || card.getAttribute("post-id")) === postID
+  );
+  const menu = post?.querySelector("shreddit-post-overflow-menu");
+  if (!menu) return "unavailable";
+
+  const menuButton = 'button[slot="trigger"], button[aria-label="Open user actions"], button[aria-haspopup]';
+  const feedbackItem = "#post-overflow-showFewer";
+  const visible = element => element.getClientRects().length > 0;
+  // Mobile Reddit adds the menu to a shared bottom sheet outside the post.
+  const existingItems = new Set(document.querySelectorAll(feedbackItem));
+  const dropdown = menu.querySelector("faceplate-dropdown-menu");
+  const trigger = menu.querySelector(menuButton) ?? menu.shadowRoot?.querySelector(menuButton)
+    ?? dropdown?.shadowRoot?.querySelector(menuButton);
+  if (!trigger) return "unavailable";
+  trigger.click();
+
+  const control = '[role="menuitem"], button, a';
+  const clickable = item => item.matches(control) ? item : item.querySelector(control) ?? item;
+  const findAction = root => {
+    const item = root?.querySelector(feedbackItem);
+    if (item) return clickable(item);
+    return Array.from(root?.querySelectorAll(control) ?? []).find(element =>
+      element.textContent.replace(/\s+/g, " ").trim().toLowerCase() === "show fewer posts like this"
+    );
+  };
+
+  for (let attempt = 0; attempt < 24; attempt++) {
+    const localAction = [menu, menu.shadowRoot, dropdown, dropdown?.shadowRoot]
+      .map(findAction).find(Boolean);
+    const newItems = Array.from(document.querySelectorAll(feedbackItem)).filter(item => !existingItems.has(item));
+    const action = localAction ?? (newItems.length === 1 ? clickable(newItems[0]) : null);
+    if (action) {
+      const noticeSelector = 'faceplate-alert, faceplate-toast, [role="status"]';
+      const notices = () => Array.from(document.querySelectorAll(noticeSelector))
+        .map(node => node.textContent + (node.shadowRoot?.textContent ?? ""));
+      const existing = new Set(notices());
+      const wasVisible = visible(post);
+      action.click();
+      for (let check = 0; check < 24; check++) {
+        if (!post.isConnected || (wasVisible && !visible(post)) || notices().some(text =>
+          !existing.has(text) && /(?:won['’]t be recommended|show you fewer posts)/i.test(text)
+        )) return "applied";
+        await wait(250);
+      }
+      return "unconfirmed";
+    }
+    await wait(250);
+  }
+  return "unavailable";
+}
+
 // The followed subreddits, A to Z. Followed people are left out, and NSFW subreddits unless
 // `nsfw` is set.
 export async function fetchSubscribedSubreddits({ nsfw = false } = {}) {
@@ -322,8 +376,39 @@ export function parseYouTubeFeed(html, limit = CONFIG.totalItems) {
   return parseYouTubePage(html, limit).posts;
 }
 
+// Read the action from the video's menu, where it is distinct from other feedback such as
+// "Don't recommend channel". The web feed uses both renderers and newer menu sheets.
+function youTubeNotInterestedToken(menu, text) {
+  function tokenIn(command) {
+    const token = command?.feedbackEndpoint?.feedbackToken ?? command?.feedbackCommand?.feedbackToken;
+    if (typeof token === "string" && token.length) return token;
+    for (const child of command?.commandExecutorCommand?.commands ?? []) {
+      const token = tokenIn(child);
+      if (token) return token;
+    }
+  }
+  function visit(node) {
+    if (!node || typeof node !== "object") return;
+    const item = node.menuServiceItemRenderer ?? node.listItemViewModel;
+    if (item) {
+      const icon = item.icon?.iconType ?? item.leadingImage?.sources?.[0]?.clientResource?.imageName;
+      const label = text(item.text ?? item.title).trim().replace(/\s+/g, " ").toLowerCase();
+      if (icon === "NOT_INTERESTED" || label === "not interested") {
+        return tokenIn(item.serviceEndpoint ?? item.rendererContext?.commandContext?.onTap?.innertubeCommand
+          ?? item.onTap?.innertubeCommand);
+      }
+      return;
+    }
+    for (const child of Object.values(node)) {
+      const token = visit(child);
+      if (token) return token;
+    }
+  }
+  return visit(menu);
+}
+
 // The page's videos, and the token for the next page of them when the page has more.
-function parseYouTubePage(html, limit) {
+function parseYouTubePage(html, limit, notInterestedTokens) {
   if (/"LOGGED_IN"\s*:\s*false/.test(html)) throw new NotLoggedInError("YouTube session is logged out");
   const assignment = /(?:var\s+ytInitialData|window\["ytInitialData"\]|ytInitialData)\s*=\s*/g;
   let data;
@@ -353,11 +438,11 @@ function parseYouTubePage(html, limit) {
   const tabs = data.contents?.twoColumnBrowseResultsRenderer?.tabs;
   const selected = tabs?.find((tab) => tab.tabRenderer?.selected)?.tabRenderer;
   if (!data.contents) throw new Error("YouTube feed unavailable. Check login and consent on YouTube.");
-  return youTubeVideos(selected?.content ?? data.contents, limit);
+  return youTubeVideos(selected?.content ?? data.contents, limit, [], notInterestedTokens);
 }
 
 // Collects up to `limit` videos under `root`, after the `posts` already collected.
-function youTubeVideos(root, limit, posts = []) {
+function youTubeVideos(root, limit, posts = [], notInterestedTokens) {
   const text = (value) => value?.simpleText ?? value?.runs?.map((r) => r.text).join("") ?? value?.content ?? "";
   // Lockups list views and age as unlabeled parts, e.g. "12K views", "3 days ago";
   // live streams show "693 watching" instead of an age.
@@ -420,6 +505,10 @@ function youTubeVideos(root, limit, posts = []) {
         });
         const channelId = channelIdIn(video ?? lockup);
         if (channelId) added[added.length - 1].channelId = channelId;
+        if (notInterestedTokens) {
+          const token = youTubeNotInterestedToken(video?.menu ?? metadata?.menuButton, text);
+          if (token) notInterestedTokens[`yt_${id}`] = token;
+        }
       }
     }
     for (const value of Object.values(node)) visit(value);
@@ -478,11 +567,11 @@ async function fetchYouTubePage(path) {
   return response.text();
 }
 
-export async function fetchYouTube(limit, { feed = "subscriptions", onPartial } = {}) {
+export async function fetchYouTube(limit, { feed = "subscriptions", onPartial, notInterestedTokens } = {}) {
   const path = YOUTUBE_FEEDS.get(feed);
   if (!path) throw new Error("Invalid YouTube feed");
   const html = await fetchYouTubePage(path);
-  let page = parseYouTubePage(html, limit);
+  let page = parseYouTubePage(html, limit, feed === "home" ? notInterestedTokens : undefined);
   // The first page holds only the latest few dozen uploads. Load on to the limit, or
   // anything uploaded since the last refresh past the first page would never show.
   // Home's recommendations go on endlessly, and only the top matters there.

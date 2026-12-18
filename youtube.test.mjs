@@ -70,6 +70,56 @@ test("YouTube supports current lockup renderers and window assignment", () => {
   assert.equal(parseYouTubeFeed(live)[0].published, "Live");
 });
 
+test("YouTube collects only the Not Interested action for each recommended video", async () => {
+  const legacy = video();
+  legacy.videoRenderer.menu = { menuRenderer: { items: [
+    { menuServiceItemRenderer: {
+      text: { simpleText: "Don't recommend channel" },
+      serviceEndpoint: { feedbackEndpoint: { feedbackToken: "channel-token" } },
+    } },
+    { menuServiceItemRenderer: {
+      text: { runs: [{ text: "Not " }, { text: "interested" }] },
+      serviceEndpoint: { feedbackEndpoint: { feedbackToken: "legacy-token" } },
+    } },
+  ] } };
+  const lockupMenu = { listItemViewModel: {
+    title: { content: "Not interested" },
+    rendererContext: { commandContext: { onTap: { innertubeCommand: {
+      commandExecutorCommand: { commands: [
+        { replaceEnclosingAction: {} },
+        { feedbackCommand: { feedbackToken: "lockup-token" } },
+      ] },
+    } } } },
+  } };
+  const lockup = { lockupViewModel: {
+    contentId: "12345678901", contentType: "LOCKUP_CONTENT_TYPE_VIDEO",
+    metadata: { lockupMetadataViewModel: {
+      title: { content: "Recommended video" },
+      menuButton: { buttonViewModel: { onTap: { innertubeCommand: { showSheetCommand: {
+        panelLoadingStrategy: { inlineContent: { sheetViewModel: { content: { listViewModel: {
+          listItems: [lockupMenu],
+        } } } } },
+      } } } } },
+    } },
+  } };
+  const channelOnly = video("xxxxxxxxxxx");
+  channelOnly.videoRenderer.menu = { menuRenderer: { items: legacy.videoRenderer.menu.menuRenderer.items.slice(0, 1) } };
+  const original = globalThis.fetch;
+  try {
+    globalThis.fetch = async (url) => ({
+      ok: true, url, text: async () => page({ items: [legacy, lockup, channelOnly] }),
+    });
+    const notInterestedTokens = {};
+    const posts = await fetchYouTube(10, { feed: "home", notInterestedTokens });
+    assert.deepEqual(posts.map((post) => post.id), ["yt_abcdefghijk", "yt_12345678901", "yt_xxxxxxxxxxx"]);
+    assert.deepEqual(notInterestedTokens, { yt_abcdefghijk: "legacy-token", yt_12345678901: "lockup-token" });
+    assert.equal(JSON.stringify(posts).includes("-token"), false);
+    const subscriptionTokens = {};
+    await fetchYouTube(10, { notInterestedTokens: subscriptionTokens });
+    assert.deepEqual(subscriptionTokens, {});
+  } finally { globalThis.fetch = original; }
+});
+
 test("YouTube detects logged-out, consent, malformed pages; empty subscriptions valid", () => {
   assert.throws(() => parseYouTubeFeed('<script>ytcfg.set({"LOGGED_IN":false})</script>'), NotLoggedInError);
   assert.throws(() => parseYouTubeFeed(page({}, { responseContext: { mainAppWebResponseContext: { loggedOut: true } } })), NotLoggedInError);

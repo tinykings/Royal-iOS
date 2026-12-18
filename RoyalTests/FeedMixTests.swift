@@ -30,12 +30,13 @@ final class FeedMixTests: XCTestCase {
         let video = post("video", source: .youtube, recommended: true)
         let date = Date(timeIntervalSince1970: 100)
         let cache = FeedStore.Cache(feeds: [
-            .youtubeHome: FeedState(posts: [video], loaded: true, loadedAt: date),
+            .youtubeHome: FeedState(posts: [video], notInterestedTokens: ["video": "private-token"], loaded: true, loadedAt: date),
             .rss: FeedState(loaded: true, loadedAt: date),
             .redditHome: FeedState()
         ], previousOrder: ["video"], previousRefresh: date, previouslySeen: ["video"],
            previousSources: [.youtube], previousVideos: [])
         let data = try JSONEncoder().encode(cache)
+        XCTAssertFalse(String(decoding: data, as: UTF8.self).contains("private-token"))
         let restored = try JSONDecoder().decode(FeedStore.Cache.self, from: data)
         XCTAssertEqual(Set(restored.feeds.map(\.key)), [.youtubeHome, .rss])
         XCTAssertEqual(restored.feeds.first { $0.key == .youtubeHome }?.posts.first?.recommended, true)

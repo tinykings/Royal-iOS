@@ -157,7 +157,7 @@ final class FeedSession: NSObject, WKNavigationDelegate, WKScriptMessageHandlerW
               return res;
             };
             \(body)
-            return { fetchReddit, redditForYouURL, parseRedditHome, fetchSubscribedSubreddits,
+            return { fetchReddit, redditForYouURL, parseRedditHome, showFewerRedditPosts, fetchSubscribedSubreddits,
                      fetchYouTube, NotLoggedInError };
             })();
 
@@ -423,6 +423,24 @@ final class FeedSession: NSObject, WKNavigationDelegate, WKScriptMessageHandlerW
         }
     }
 
+    func markNotInterested(feedbackToken: String) async throws {
+        let body = try await youTubeAPI("feedback", [
+            "feedbackTokens": [feedbackToken],
+            "isFeedbackTokenUnencrypted": false,
+            "shouldMerge": false,
+        ], doing: "mark the video Not Interested")
+        struct Response: Decodable {
+            struct Feedback: Decodable {
+                let isProcessed: Bool?
+            }
+            let feedbackResponses: [Feedback]?
+        }
+        let response = try? JSONDecoder().decode(Response.self, from: Data(body.utf8))
+        guard response?.feedbackResponses?.first?.isProcessed == true else {
+            throw FeedError.failed("YouTube didn't confirm your feedback. Refresh Home and try again.")
+        }
+    }
+
     // A POST to YouTube's web API (youtubei/v1/<endpoint>) as the logged-in account, signed
     // for the session the home page names. Returns the response body.
     private func youTubeAPI(_ endpoint: String, _ fields: [String: Any], doing action: String) async throws -> String {
@@ -476,6 +494,12 @@ final class FeedSession: NSObject, WKNavigationDelegate, WKScriptMessageHandlerW
         return text
     }
 
+    struct Page {
+        let posts: [FeedPost]
+        var notInterestedTokens: [String: String] = [:]
+        var redditHome: RedditHomePage? = nil
+    }
+
     // NSFW posts and subreddits are always left out.
     private static let showsNSFW = false
 
@@ -488,15 +512,16 @@ final class FeedSession: NSObject, WKNavigationDelegate, WKScriptMessageHandlerW
         return try JSONDecoder().decode([String].self, from: Data(json.utf8))
     }
 
-    func posts(_ key: FeedKey, limit: Int = 100) async throws -> [FeedPost] {
+    func posts(_ key: FeedKey, limit: Int = 100) async throws -> Page {
         guard !sourcesScript.isEmpty else { throw FeedError.failed("sources.js missing from app bundle") }
         if key == .redditHome {
             guard await isLoggedIn(.reddit) else { throw FeedError.notLoggedIn("Reddit") }
             // For You mixes followed communities with recommendations. Home already has
             // a feed of followed communities, so only bring in the other posts here.
             let followed = Set(try await subreddits().map { "r/" + $0.lowercased() })
-            let posts = try await RedditHomePage().posts(script: sourcesScript, limit: limit)
-            return posts.filter { !followed.contains($0.label.lowercased()) }
+            let home = RedditHomePage()
+            let posts = try await home.posts(script: sourcesScript, limit: limit)
+            return Page(posts: posts.filter { !followed.contains($0.label.lowercased()) }, redditHome: home)
         }
         var arguments: [String: Any] = ["source": key.source.rawValue, "limit": limit,
                                         "nsfw": Self.showsNSFW]
@@ -515,7 +540,11 @@ final class FeedSession: NSObject, WKNavigationDelegate, WKScriptMessageHandlerW
         let result = try await run(sourcesScript + """
             const fetchers = {
               reddit: async () => ({ posts: await Royal.fetchReddit(limit, { sort, timeframe, nsfw }) }),
-              youtube: async () => ({ posts: await Royal.fetchYouTube(limit, { feed }) }),
+              youtube: async () => {
+                const notInterestedTokens = {};
+                const posts = await Royal.fetchYouTube(limit, { feed, notInterestedTokens });
+                return { posts, notInterestedTokens };
+              },
             };
             try {
               return JSON.stringify(await fetchers[source]());
@@ -526,6 +555,7 @@ final class FeedSession: NSObject, WKNavigationDelegate, WKScriptMessageHandlerW
 
         struct Response: Decodable {
             let posts: [FeedPost]?
+            let notInterestedTokens: [String: String]?
             let error: String?
             let notLoggedIn: Bool?
         }
@@ -534,7 +564,7 @@ final class FeedSession: NSObject, WKNavigationDelegate, WKScriptMessageHandlerW
         if let error = response.error {
             throw response.notLoggedIn == true ? FeedError.notLoggedIn(error) : FeedError.failed(error)
         }
-        return response.posts ?? []
+        return Page(posts: response.posts ?? [], notInterestedTokens: response.notInterestedTokens ?? [:])
     }
 }
 
