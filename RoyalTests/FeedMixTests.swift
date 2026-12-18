@@ -45,6 +45,24 @@ final class FeedMixTests: XCTestCase {
         XCTAssertEqual(restored.previouslySeen, ["video"])
     }
 
+    func testCachedRecommendationsOfferFeedbackWithoutSessionData() throws {
+        let reddit = post("reddit", recommended: true)
+        let video = post("video", source: .youtube, recommended: true)
+        let cache = FeedStore.Cache(feeds: [
+            .redditHome: FeedState(posts: [reddit]),
+            .youtubeHome: FeedState(posts: [video])
+        ], previousOrder: [], previousRefresh: nil, previouslySeen: [], previousSources: [], previousVideos: [])
+        let restored = try JSONDecoder().decode(FeedStore.Cache.self, from: JSONEncoder().encode(cache))
+        XCTAssertEqual(restored.feeds.count, 2)
+        for feed in restored.feeds {
+            let state = FeedState(posts: feed.posts, loaded: true)
+            let item = try XCTUnwrap(feed.posts.first)
+            XCTAssertTrue(state.containsRecommendation(item))
+            XCTAssertFalse(state.containsRecommendation(post(item.id, source: item.source)))
+            XCTAssertFalse(state.containsRecommendation(post("other", source: item.source, recommended: true)))
+        }
+    }
+
     func testOlderCacheWithoutOrderStillLoads() throws {
         let json = #"{"feeds":[],"previouslySeen":["a"],"previousSources":[]}"#
         let cache = try JSONDecoder().decode(FeedStore.Cache.self, from: Data(json.utf8))

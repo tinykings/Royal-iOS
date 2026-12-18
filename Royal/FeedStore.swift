@@ -38,6 +38,14 @@ struct FeedState {
     var loadedAt: Date?
     // Says the feed waits for a pull to refresh, as after logging in or changing the RSS feeds.
     var notice: String?
+
+    // Cached recommendations have the same menu as live ones. Resolve session-only
+    // feedback data on demand without replacing the feed or moving its divider.
+    func containsRecommendation(_ post: FeedPost) -> Bool {
+        post.recommended == true && posts.contains {
+            $0.id == post.id && $0.source == post.source && $0.recommended == true
+        }
+    }
 }
 
 @MainActor
@@ -160,15 +168,23 @@ final class FeedStore: ObservableObject {
     private var redditAccountVersion = 0
 
     func canMarkNotInterested(_ post: FeedPost) -> Bool {
-        post.source == .youtube && post.recommended == true && state(.youtubeHome).notInterestedTokens[post.id] != nil
+        post.source == .youtube && state(.youtubeHome).containsRecommendation(post)
     }
 
     func markNotInterested(_ post: FeedPost) async {
-        guard canMarkNotInterested(post), let token = state(.youtubeHome).notInterestedTokens[post.id],
+        guard canMarkNotInterested(post),
               markingNotInterested.insert(post.id).inserted else { return }
         let accountVersion = recommendationAccountVersion
         defer { markingNotInterested.remove(post.id) }
         do {
+            var token = state(.youtubeHome).notInterestedTokens[post.id]
+            if token == nil {
+                token = try await session.posts(.youtubeHome).notInterestedTokens[post.id]
+                guard accountVersion == recommendationAccountVersion else { return }
+            }
+            guard let token else {
+                throw FeedError.failed("YouTube doesn’t currently offer Not Interested for this video. Try refreshing Home.")
+            }
             try await session.markNotInterested(feedbackToken: token)
             guard accountVersion == recommendationAccountVersion else { return }
             dismissedRecommendations.insert(post.id)
@@ -188,18 +204,26 @@ final class FeedStore: ObservableObject {
     private var dismissedRedditCommunities: Set<String> = []
 
     func canShowFewerRedditPosts(like post: FeedPost) -> Bool {
-        let feed = state(.redditHome)
-        return post.source == .reddit && post.recommended == true && feed.redditHome != nil
-            && feed.posts.contains { $0.id == post.id }
+        post.source == .reddit && state(.redditHome).containsRecommendation(post)
     }
 
     func showFewerRedditPosts(like post: FeedPost) async {
-        guard !sendingRedditFeedback, canShowFewerRedditPosts(like: post),
-              let home = state(.redditHome).redditHome else { return }
+        guard !sendingRedditFeedback, canShowFewerRedditPosts(like: post) else { return }
         sendingRedditFeedback = true
         let accountVersion = redditAccountVersion
         defer { sendingRedditFeedback = false }
         do {
+            var home = state(.redditHome).redditHome
+            if home == nil {
+                let page = try await session.posts(.redditHome)
+                guard accountVersion == redditAccountVersion else { return }
+                if page.posts.contains(where: { $0.id == post.id }) {
+                    home = page.redditHome
+                }
+            }
+            guard let home else {
+                throw FeedError.failed("Reddit no longer shows this post in For You. Try refreshing Home.")
+            }
             try await home.showFewerPosts(like: post)
             guard accountVersion == redditAccountVersion else { return }
             let community = post.label.lowercased()
