@@ -63,6 +63,18 @@ final class FeedMixTests: XCTestCase {
         }
     }
 
+    func testRedditDismissalHidesOnlySelectedPostUntilConfirmed() {
+        let selected = post("selected", recommended: true)
+        let related = post("related", recommended: true)
+        let other = post("other", recommended: true, label: "r/other")
+        let refreshed = [selected, related, other]
+        var dismissals = FeedStore.RedditDismissals()
+        dismissals.hide(selected)
+        XCTAssertEqual(refreshed.filter { !dismissals.excludes($0) }.map(\.id), ["related", "other"])
+        dismissals.confirm(selected)
+        XCTAssertEqual(refreshed.filter { !dismissals.excludes($0) }.map(\.id), ["other"])
+    }
+
     func testOlderCacheWithoutOrderStillLoads() throws {
         let json = #"{"feeds":[],"previouslySeen":["a"],"previousSources":[]}"#
         let cache = try JSONDecoder().decode(FeedStore.Cache.self, from: Data(json.utf8))
@@ -71,10 +83,10 @@ final class FeedMixTests: XCTestCase {
     }
 
     private func post(_ id: String, source: FeedSource = .reddit, path: String? = nil,
-                      recommended: Bool? = nil) -> FeedPost {
+                      recommended: Bool? = nil, label: String = "Test") -> FeedPost {
         let url = "https://example.com/\(path ?? id)"
         return FeedPost(source: source, id: id, title: id, url: url, commentsUrl: url,
-                        label: "Test", score: nil, comments: nil, created: nil, image: nil,
+                        label: label, score: nil, comments: nil, created: nil, image: nil,
                         imageAspect: nil, videoId: nil, published: nil, publishedAt: nil,
                         nsfw: nil, recommended: recommended)
     }

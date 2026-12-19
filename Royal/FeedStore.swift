@@ -201,7 +201,18 @@ final class FeedStore: ObservableObject {
 
     @Published private(set) var sendingRedditFeedback = false
     @Published var redditFeedbackError: String?
-    private var dismissedRedditCommunities: Set<String> = []
+    struct RedditDismissals {
+        private var posts: Set<String> = []
+        private var communities: Set<String> = []
+
+        mutating func hide(_ post: FeedPost) { posts.insert(post.id) }
+        mutating func confirm(_ post: FeedPost) { communities.insert(post.label.lowercased()) }
+
+        func excludes(_ post: FeedPost) -> Bool {
+            posts.contains(post.id) || communities.contains(post.label.lowercased())
+        }
+    }
+    private var redditDismissals = RedditDismissals()
 
     func canShowFewerRedditPosts(like post: FeedPost) -> Bool {
         post.source == .reddit && state(.redditHome).containsRecommendation(post)
@@ -212,8 +223,17 @@ final class FeedStore: ObservableObject {
         sendingRedditFeedback = true
         let accountVersion = redditAccountVersion
         defer { sendingRedditFeedback = false }
+
+        // A cached post can rotate out of For You before we get its menu. Dismiss
+        // the selected row locally even if Reddit can't apply account feedback.
+        redditFeedbackError = nil
+        var feed = state(.redditHome)
+        var home = feed.redditHome
+        redditDismissals.hide(post)
+        feed.posts.removeAll(where: redditDismissals.excludes)
+        feeds[.redditHome] = feed
+        saveCache()
         do {
-            var home = state(.redditHome).redditHome
             if home == nil {
                 let page = try await session.posts(.redditHome)
                 guard accountVersion == redditAccountVersion else { return }
@@ -222,14 +242,13 @@ final class FeedStore: ObservableObject {
                 }
             }
             guard let home else {
-                throw FeedError.failed("Reddit no longer shows this post in For You. Try refreshing Home.")
+                throw FeedError.failed("The post left Reddit’s For You feed before Royal could send feedback.")
             }
             try await home.showFewerPosts(like: post)
             guard accountVersion == redditAccountVersion else { return }
-            let community = post.label.lowercased()
-            dismissedRedditCommunities.insert(community)
+            redditDismissals.confirm(post)
             var current = state(.redditHome)
-            current.posts.removeAll { $0.label.lowercased() == community }
+            current.posts.removeAll(where: redditDismissals.excludes)
             feeds[.redditHome] = current
             saveCache()
         } catch {
@@ -328,7 +347,7 @@ final class FeedStore: ObservableObject {
                 posts = posts.filter { !known.contains($0.id) } + posts.filter { known.contains($0.id) }
             }
             if key == .redditHome {
-                posts.removeAll { dismissedRedditCommunities.contains($0.label.lowercased()) }
+                posts.removeAll(where: redditDismissals.excludes)
             }
             if key.isRecommendation {
                 for index in posts.indices { posts[index].recommended = true }
@@ -591,7 +610,7 @@ final class FeedStore: ObservableObject {
     func logOut(_ source: FeedSource) async {
         if source == .reddit {
             redditAccountVersion &+= 1
-            dismissedRedditCommunities.removeAll()
+            redditDismissals = RedditDismissals()
             redditFeedbackError = nil
             feeds[.redditHome] = FeedState()
         }

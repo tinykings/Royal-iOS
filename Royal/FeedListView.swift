@@ -136,12 +136,23 @@ struct FeedListView: View {
                 } message: {
                     Text(store.notInterestedError ?? "")
                 }
-                .alert("Couldn't send Reddit feedback", isPresented: Binding(
-                    get: { store.redditFeedbackError != nil },
-                    set: { if !$0 { store.redditFeedbackError = nil } })) {
-                    Button("OK", role: .cancel) {}
-                } message: {
-                    Text(store.redditFeedbackError ?? "")
+                .overlay(alignment: .bottom) {
+                    if showingHome, let reason = store.redditFeedbackError {
+                        VStack(spacing: 4) {
+                            Text("Post hidden in Royal").bold()
+                            Text(reason)
+                        }
+                        .font(.footnote)
+                        .multilineTextAlignment(.center)
+                        .padding()
+                        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 16))
+                        .padding()
+                        .allowsHitTesting(false)
+                        .task(id: reason) {
+                            do { try await Task.sleep(for: .seconds(5)) } catch { return }
+                            if store.redditFeedbackError == reason { store.redditFeedbackError = nil }
+                        }
+                    }
                 }
                 .navigationBarTitleDisplayMode(.inline)
                 .toolbar {

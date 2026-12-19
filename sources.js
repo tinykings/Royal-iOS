@@ -187,18 +187,28 @@ export async function showFewerRedditPosts(document, postID, wait = (ms) => new 
   const post = Array.from(document.querySelectorAll("shreddit-post")).find(
     card => (card.id || card.getAttribute("post-id")) === postID
   );
-  const menu = post?.querySelector("shreddit-post-overflow-menu");
-  if (!menu) return "unavailable";
+  if (!post) return "unavailable";
 
-  const menuButton = 'button[slot="trigger"], button[aria-label="Open user actions"], button[aria-haspopup]';
+  // Reddit hydrates overflow menus lazily, especially below the first screen.
+  post.scrollIntoView?.({ block: "center", behavior: "instant" });
+  const menuButton = 'button[slot="trigger"], button[aria-label="Open user actions"], button[aria-haspopup], button[aria-label="More options"]';
+  let menu, dropdown, trigger;
+  for (let attempt = 0; attempt < 20; attempt++) {
+    menu = post.querySelector("shreddit-post-overflow-menu")
+      ?? post.shadowRoot?.querySelector("shreddit-post-overflow-menu");
+    dropdown = menu?.querySelector("faceplate-dropdown-menu")
+      ?? menu?.shadowRoot?.querySelector("faceplate-dropdown-menu");
+    trigger = menu?.querySelector(menuButton) ?? menu?.shadowRoot?.querySelector(menuButton)
+      ?? dropdown?.shadowRoot?.querySelector(menuButton);
+    if (trigger && !trigger.disabled) break;
+    await wait(200);
+  }
+  if (!trigger || trigger.disabled) return "unavailable";
+
   const feedbackItem = "#post-overflow-showFewer";
   const visible = element => element.getClientRects().length > 0;
   // Mobile Reddit adds the menu to a shared bottom sheet outside the post.
   const existingItems = new Set(document.querySelectorAll(feedbackItem));
-  const dropdown = menu.querySelector("faceplate-dropdown-menu");
-  const trigger = menu.querySelector(menuButton) ?? menu.shadowRoot?.querySelector(menuButton)
-    ?? dropdown?.shadowRoot?.querySelector(menuButton);
-  if (!trigger) return "unavailable";
   trigger.click();
 
   const control = '[role="menuitem"], button, a';
@@ -207,7 +217,9 @@ export async function showFewerRedditPosts(document, postID, wait = (ms) => new 
     const item = root?.querySelector(feedbackItem);
     if (item) return clickable(item);
     return Array.from(root?.querySelectorAll(control) ?? []).find(element =>
-      element.textContent.replace(/\s+/g, " ").trim().toLowerCase() === "show fewer posts like this"
+      /^show fewer posts like this(?: one)?$/i.test(
+        (element.getAttribute?.("aria-label") || element.textContent).replace(/\s+/g, " ").trim()
+      )
     );
   };
 

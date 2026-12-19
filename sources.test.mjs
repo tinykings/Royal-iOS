@@ -20,6 +20,27 @@ test("Reddit recommendation feedback uses Show Fewer on the selected post only",
   assert.deepEqual(clicked, ["t3_target"]);
 });
 
+test("Reddit waits for the selected post’s offscreen menu to load", async () => {
+  const { document, opened, clicked } = redditFeedbackPage({ label: "Show fewer posts like this one" });
+  const post = document.querySelectorAll("shreddit-post")[1];
+  const menu = post.querySelector();
+  let scrolled = false;
+  let loaded = false;
+  post.scrollIntoView = () => { scrolled = true; };
+  post.querySelector = () => loaded ? menu : null;
+  const result = await showFewerRedditPosts(document, post.id, async () => { loaded = scrolled; });
+  assert.equal(result, "applied");
+  assert.deepEqual(opened, [post.id]);
+  assert.deepEqual(clicked, [post.id]);
+});
+
+test("Reddit never sends feedback on a substitute when a cached post rotates out", async () => {
+  const { document, opened, clicked } = redditFeedbackPage();
+  assert.equal(await showFewerRedditPosts(document, "t3_gone", async () => {}), "unavailable");
+  assert.deepEqual(opened, []);
+  assert.deepEqual(clicked, []);
+});
+
 test("Reddit recommendation feedback skips Hide and does not assume an unconfirmed click succeeded", async () => {
   const hideOnly = redditFeedbackPage({ label: "Hide" });
   assert.equal(await showFewerRedditPosts(hideOnly.document, "t3_target", async () => {}), "unavailable");

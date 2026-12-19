@@ -26,7 +26,8 @@ final class RedditHomePage: NSObject, WKNavigationDelegate {
         }
         defer {
             timeout.cancel()
-            webView.stopLoading()
+            // The menu components can load after the feed cards.
+            if Task.isCancelled { webView.stopLoading() }
         }
         return try await withTaskCancellationHandler {
             try Task.checkCancellation()
@@ -48,9 +49,9 @@ final class RedditHomePage: NSObject, WKNavigationDelegate {
         case "applied":
             return
         case "unavailable":
-            throw FeedError.failed("Reddit didn’t offer Show Fewer for this post. Refresh Home and try again.")
+            throw FeedError.failed("Reddit didn’t offer Show Fewer for this post.")
         default:
-            throw FeedError.failed("Reddit didn’t confirm your feedback. Refresh Home and try again.")
+            throw FeedError.failed("Reddit didn’t confirm your feedback.")
         }
     }
 
