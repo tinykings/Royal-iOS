@@ -84,7 +84,7 @@ struct ContentView: View {
 
     static func showsBothFeeds(in size: CGSize) -> Bool {
         // Leave room for two feeds and for scrolling below a docked video.
-        size.width >= 620 && size.height >= 500
+        size.width > size.height && size.width >= 620 && size.height >= 500
     }
 
     private func feed(saved: Binding<Bool>, split: Bool, hasPlayer: Bool) -> some View {

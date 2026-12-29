@@ -3,10 +3,9 @@ import XCTest
 
 final class FeedLayoutTests: XCTestCase {
     @MainActor
-    func testInnerDisplayFitsBothFeedsInEitherOrientation() {
-        for size in [CGSize(width: 951, height: 600), CGSize(width: 669, height: 860)] {
-            XCTAssertTrue(ContentView.showsBothFeeds(in: size))
-        }
+    func testInnerDisplayShowsBothFeedsOnlyInLandscape() {
+        XCTAssertTrue(ContentView.showsBothFeeds(in: CGSize(width: 951, height: 600)))
+        XCTAssertFalse(ContentView.showsBothFeeds(in: CGSize(width: 669, height: 860)))
     }
 
     @MainActor
