@@ -50,8 +50,8 @@ struct ContentView: View {
                         .frame(maxWidth: .infinity, alignment: playingFromSaved ? savedSide : homeSide)
                 }
             }
+            .feedToolbarLayout(split: split)
         }
-        // Extend only the backdrop beneath the Duo's vertical system controls.
         .background(Color(.systemGroupedBackground), ignoresSafeAreaEdges: .all)
         .onChange(of: store.playingVideo?.id) { fullscreen = false }
         .task(id: store.combinedKeys) { await store.load(store.combinedKeys) }
@@ -98,5 +98,17 @@ struct ContentView: View {
             store.playingVideo = post
         }, keys: store.combinedKeys)
         .padding(.top, docked ? playerHeight : 0)
+    }
+}
+
+private extension View {
+    @ViewBuilder
+    func feedToolbarLayout(split: Bool) -> some View {
+        if #available(iOS 27.1, *) {
+            // Keep the status bar and actions above the feeds so both panes reach the edges.
+            toolbarVerticalBehavior(split ? .disabled : .automatic)
+        } else {
+            self
+        }
     }
 }
