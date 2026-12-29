@@ -87,7 +87,9 @@ struct ContentView: View {
 
     private func feed(saved: Binding<Bool>, split: Bool, hasPlayer: Bool) -> some View {
         let docked = hasPlayer && store.playingVideo != nil
-        return FeedListView(savedOnly: saved, swapSides: split ? { homeOnLeft.toggle() } : nil,
+        let onRight = saved.wrappedValue == homeOnLeft
+        return FeedListView(savedOnly: saved, showsBothFeeds: split,
+                            swapSides: split && onRight ? { homeOnLeft.toggle() } : nil,
                             hasPlayer: docked, play: { post in
             playingFromSaved = saved.wrappedValue
             savedOnly = playingFromSaved

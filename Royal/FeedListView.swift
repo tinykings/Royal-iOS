@@ -8,6 +8,7 @@ struct FeedListView: View {
     @State private var browserURL: BrowserURL?
     @State private var redditMedia: MediaSelection?
     @Binding var savedOnly: Bool
+    let showsBothFeeds: Bool
     let swapSides: (() -> Void)?
     let hasPlayer: Bool
     let play: (FeedPost) -> Void
@@ -146,7 +147,7 @@ struct FeedListView: View {
                 .navigationBarTitleDisplayMode(.inline)
                 .toolbar {
                     PlainToolbarItem(placement: .principal) {
-                        if swapSides != nil {
+                        if showsBothFeeds {
                             Text(savedOnly ? "Saved" : "Home")
                                 .font(.headline)
                                 .accessibilityAddTraits(.isHeader)
@@ -160,19 +161,18 @@ struct FeedListView: View {
                         }
                     }
                     PlainToolbarItem(placement: .topBarLeading) {
-                        if savedOnly {
-                            SavedOnWebLink()
-                        } else if isRefreshingHome {
+                        if showingHome && isRefreshingHome {
                             ProgressView()
                                 .progressViewStyle(.circular)
                                 .accessibilityLabel("Refreshing Home")
                         }
                     }
-                    ToolbarItem(placement: .topBarTrailing) {
-                        if savedOnly, let swapSides {
-                            Button("Swap Home and Saved", systemImage: "arrow.left.arrow.right", action: swapSides)
-                        } else {
+                    if !showsBothFeeds || swapSides != nil {
+                        ToolbarItemGroup(placement: .topBarTrailing) {
                             Button("Settings", systemImage: "gearshape") { showingSettings = true }
+                            if let swapSides {
+                                Button("Swap Home and Saved", systemImage: "arrow.left.arrow.right", action: swapSides)
+                            }
                         }
                     }
                 }
@@ -685,25 +685,6 @@ enum SafariView {
         guard var top = scene?.keyWindow?.rootViewController else { return }
         while let presented = top.presentedViewController { top = presented }
         top.present(SFSafariViewController(url: url), animated: true)
-    }
-}
-
-// Sits beside "Saved" in the header: the Royal Saved website shows the same saved
-// posts, synced through iCloud, in a browser. Opens in Safari, where its Apple
-// sign-in stays.
-struct SavedOnWebLink: View {
-    static let url = URL(string: "https://royal.tinyk.ing/saved/")!
-
-    var body: some View {
-        Link(destination: Self.url) {
-            Image(systemName: "globe")
-                .font(.body.weight(.medium))
-                .frame(minWidth: 44, minHeight: 44)
-                .contentShape(Rectangle())
-                .foregroundStyle(.tint)
-        }
-        .accessibilityLabel("Saved on the web")
-        .accessibilityHint("Opens your saved posts at royal.tinyk.ing in Safari")
     }
 }
 
