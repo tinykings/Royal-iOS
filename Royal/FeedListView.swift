@@ -157,11 +157,11 @@ struct FeedListView: View {
                         }
                     }
                     if showsSettings {
-                        ToolbarItem(placement: showsBothFeeds ? .topBarLeading : .topBarTrailing) {
+                        ToolbarItem(placement: .topBarLeading) {
                             Button("Settings", systemImage: "gearshape") { showingSettings = true }
                         }
                     }
-                    PlainToolbarItem(placement: .topBarLeading) {
+                    PlainToolbarItem(placement: showsBothFeeds ? .topBarLeading : .topBarTrailing) {
                         if showingHome && isRefreshingHome {
                             ProgressView()
                                 .progressViewStyle(.circular)

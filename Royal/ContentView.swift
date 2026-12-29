@@ -50,7 +50,7 @@ struct ContentView: View {
                         .frame(maxWidth: .infinity, alignment: playingFromSaved ? savedSide : homeSide)
                 }
             }
-            .feedToolbarLayout(split: split)
+            .feedToolbarLayout()
         }
         .background(Color(.systemGroupedBackground), ignoresSafeAreaEdges: .all)
         .onChange(of: store.playingVideo?.id) { fullscreen = false }
@@ -102,10 +102,10 @@ struct ContentView: View {
 
 private extension View {
     @ViewBuilder
-    func feedToolbarLayout(split: Bool) -> some View {
+    func feedToolbarLayout() -> some View {
         if #available(iOS 27.1, *) {
-            // Keep the status bar and actions above the feeds so both panes reach the edges.
-            toolbarVerticalBehavior(split ? .disabled : .automatic)
+            // Keep Settings in the top row even when the Duo uses its cover display.
+            toolbarVerticalBehavior(.disabled)
         } else {
             self
         }
