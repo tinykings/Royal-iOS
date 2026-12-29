@@ -5,6 +5,8 @@ struct SettingsView: View {
     @EnvironmentObject private var store: FeedStore
     @Environment(\.dismiss) private var dismiss
     @State private var diagnostics = ""
+    let showsBothFeeds: Bool
+    @AppStorage(Preference.homeOnLeft) private var homeOnLeft = false
     @AppStorage(Preference.feedLayout) private var feedLayout = FeedLayout.cards
 
     var body: some View {
@@ -22,6 +24,12 @@ struct SettingsView: View {
                 Section {
                     Picker("View", selection: $feedLayout) {
                         ForEach(FeedLayout.allCases) { Text($0.title).tag($0) }
+                    }
+                    if showsBothFeeds {
+                        Picker("Home side", selection: $homeOnLeft) {
+                            Text("Left").tag(true)
+                            Text("Right").tag(false)
+                        }
                     }
                     Toggle("Include recommendations", isOn: $store.includeRecommendations)
                 } header: {

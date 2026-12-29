@@ -9,28 +9,27 @@ struct FeedListView: View {
     @State private var redditMedia: MediaSelection?
     @Binding var savedOnly: Bool
     let showsBothFeeds: Bool
-    let swapSides: (() -> Void)?
+    let showsSettings: Bool
     let hasPlayer: Bool
     let play: (FeedPost) -> Void
     @State private var showingSettings = false
     @State private var isRefreshingHome = false
     @State private var dividerScrollTrigger = false
     @State private var homeIsAtTop = true
-    @State private var rowsBeforeRefresh: [HomeFeedRow]?
+    @State private var beforeRefresh: HomeSnapshot?
     @AppStorage(Preference.feedLayout) private var feedLayout = FeedLayout.cards
     let keys: [FeedKey]
 
     var body: some View {
-        // NSFW posts are left out, saved ones and ones cached from before included.
-        let posts = savedOnly ? store.savedPosts.filter { $0.nsfw != true } : store.shownPosts(keys)
+        let rows = savedOnly
+            ? store.savedPosts.filter { $0.nsfw != true }.map(FeedRow.post)
+            : (beforeRefresh ?? homeSnapshot()).rows(isSaved: store.isSaved)
         // Skip feed errors and loading indicators for signed-out accounts.
         let loggedOut = savedOnly ? [] : [FeedSource.reddit, .youtube].filter { source in
             store.loggedIn[source] == false
         }
         let availableKeys = keys.filter { !loggedOut.contains($0.source) }
         let showingHome = !savedOnly
-        // New posts first, then a line at the previous refresh and everything from before it.
-        let split = showingHome ? store.shownSplit(keys) : nil
         NavigationStack {
             ScrollViewReader { proxy in
                 List {
@@ -68,7 +67,7 @@ struct FeedListView: View {
                             }
                         }
                     }
-                    if savedOnly && posts.isEmpty {
+                    if savedOnly && rows.isEmpty {
                         Text("No saved posts yet. Swipe left on a post, or press and hold it, to save it.")
                             .font(.footnote)
                             .foregroundStyle(.secondary)
@@ -77,12 +76,12 @@ struct FeedListView: View {
                             .padding(.vertical, 40)
                             .listRowSeparator(.hidden)
                             .listRowBackground(Color.clear)
-                    } else if !isRefreshingHome && posts.isEmpty && availableKeys.contains(where: { store.state($0).loading }) {
+                    } else if !isRefreshingHome && rows.isEmpty && availableKeys.contains(where: { store.state($0).loading }) {
                         ProgressView()
                             .frame(maxWidth: .infinity)
                             .listRowSeparator(.hidden)
                             .listRowBackground(Color.clear)
-                    } else if posts.isEmpty && availableKeys.allSatisfy({ store.state($0).loaded && !store.state($0).loading
+                    } else if rows.isEmpty && availableKeys.allSatisfy({ store.state($0).loaded && !store.state($0).loading
                                     && store.state($0).error == nil && store.state($0).notice == nil }) {
                         Text("No posts to show.")
                             .font(.footnote)
@@ -93,18 +92,14 @@ struct FeedListView: View {
                             .listRowSeparator(.hidden)
                             .listRowBackground(Color.clear)
                     }
-                    if let split {
-                        ForEach(rowsBeforeRefresh ?? homeRows(split)) { row in
-                            switch row {
-                            case .post(let post):
-                                postRow(post)
-                            case .divider(let date):
-                                RefreshDivider(prefix: "Previous refresh", date: date)
-                                    .id(HomeFeedRow.ID.divider)
-                            }
+                    ForEach(rows) { row in
+                        switch row {
+                        case .post(let post):
+                            postRow(post)
+                        case .divider(let date):
+                            RefreshDivider(prefix: "Previous refresh", date: date)
+                                .id(FeedRow.ID.divider)
                         }
-                    } else {
-                        ForEach(posts) { postRow($0) }
                     }
                 }
                 .listStyle(.plain)
@@ -122,9 +117,9 @@ struct FeedListView: View {
                 .onChange(of: savedOnly) {
                     proxy.scrollTo(Self.topID, anchor: .top)
                 }
-                .onChange(of: keys) { rowsBeforeRefresh = nil }
+                .onChange(of: keys) { beforeRefresh = nil }
                 .onChange(of: dividerScrollTrigger) {
-                    proxy.scrollTo(HomeFeedRow.ID.divider, anchor: .top)
+                    proxy.scrollTo(FeedRow.ID.divider, anchor: .top)
                 }
                 .overlay(alignment: .bottom) {
                     if showingHome, let reason = store.redditFeedbackError {
@@ -160,19 +155,16 @@ struct FeedListView: View {
                             .frame(width: 160)
                         }
                     }
+                    if showsSettings {
+                        ToolbarItem(placement: showsBothFeeds ? .topBarLeading : .topBarTrailing) {
+                            Button("Settings", systemImage: "gearshape") { showingSettings = true }
+                        }
+                    }
                     PlainToolbarItem(placement: .topBarLeading) {
                         if showingHome && isRefreshingHome {
                             ProgressView()
                                 .progressViewStyle(.circular)
                                 .accessibilityLabel("Refreshing Home")
-                        }
-                    }
-                    if !showsBothFeeds || swapSides != nil {
-                        ToolbarItemGroup(placement: .topBarTrailing) {
-                            Button("Settings", systemImage: "gearshape") { showingSettings = true }
-                            if let swapSides {
-                                Button("Swap Home and Saved", systemImage: "arrow.left.arrow.right", action: swapSides)
-                            }
                         }
                     }
                 }
@@ -186,7 +178,7 @@ struct FeedListView: View {
                 .sheet(isPresented: $showingSettings, onDismiss: {
                     Task { await store.refreshLoginStatus() }
                 }) {
-                    SettingsView()
+                    SettingsView(showsBothFeeds: showsBothFeeds)
                 }
                 .fullScreenCover(item: $browserURL) { item in
                     AppBrowser(url: item.url)
@@ -213,13 +205,9 @@ struct FeedListView: View {
         if #available(iOS 18, *) { true } else { false }
     }
 
-    private func homeRows(_ split: (new: [FeedPost], seen: [FeedPost])) -> [HomeFeedRow] {
-        var rows = split.new.map(HomeFeedRow.post)
-        if let date = store.previousRefresh, !split.new.isEmpty, !split.seen.isEmpty {
-            rows.append(.divider(date))
-        }
-        rows.append(contentsOf: split.seen.map(HomeFeedRow.post))
-        return rows
+    private func homeSnapshot() -> HomeSnapshot {
+        let split = store.shownSplit(keys)
+        return HomeSnapshot(new: split.new, seen: split.seen, previousRefresh: store.previousRefresh)
     }
 
     @MainActor
@@ -232,14 +220,14 @@ struct FeedListView: View {
         guard !isRefreshingHome else { return }
         isRefreshingHome = true
         // Keep the rows in place until the new-post split is recalculated.
-        rowsBeforeRefresh = homeRows(store.shownSplit(keys))
+        beforeRefresh = homeSnapshot()
         await store.load(keys, force: true)
         // Leave new posts above the reader unless they scrolled away during the refresh.
-        if !savedOnly, homeIsAtTop, rowsBeforeRefresh?.isEmpty == false,
-           homeRows(store.shownSplit(keys)).contains(where: { $0.id == .divider }) {
+        if !savedOnly, homeIsAtTop, beforeRefresh?.rows(isSaved: store.isSaved).isEmpty == false,
+           homeSnapshot().rows(isSaved: store.isSaved).contains(where: { $0.id == .divider }) {
             dividerScrollTrigger.toggle()
         }
-        rowsBeforeRefresh = nil
+        beforeRefresh = nil
         isRefreshingHome = false
     }
 
@@ -688,7 +676,24 @@ enum SafariView {
     }
 }
 
-private enum HomeFeedRow: Identifiable {
+struct HomeSnapshot {
+    let new: [FeedPost]
+    let seen: [FeedPost]
+    let previousRefresh: Date?
+
+    // Freeze ordering during refresh, but always use the current saved state.
+    func rows(isSaved: (FeedPost) -> Bool) -> [FeedRow] {
+        var rows = new.filter { !isSaved($0) }.map(FeedRow.post)
+        let older = seen.filter { !isSaved($0) }
+        if let previousRefresh, !rows.isEmpty, !older.isEmpty {
+            rows.append(.divider(previousRefresh))
+        }
+        rows.append(contentsOf: older.map(FeedRow.post))
+        return rows
+    }
+}
+
+enum FeedRow: Identifiable {
     enum ID: Hashable {
         case post(String)
         case divider

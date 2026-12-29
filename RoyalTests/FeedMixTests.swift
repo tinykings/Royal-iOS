@@ -18,6 +18,25 @@ final class FeedMixTests: XCTestCase {
         XCTAssertEqual(mixed.filter { $0.recommended == true }.map(\.id), ["r3", "yt4"])
     }
 
+    @MainActor
+    func testHomeSnapshotTracksSavesAndRestoresRowsWithoutReloading() {
+        let snapshot = HomeSnapshot(new: [post("a"), post("b")], seen: [post("c")], previousRefresh: Date())
+        var saved: Set<String> = ["a"]
+        func ids() -> [FeedRow.ID] {
+            snapshot.rows { saved.contains($0.id) }.map(\.id)
+        }
+
+        XCTAssertEqual(ids(), [.post("b"), .divider, .post("c")])
+        saved.insert("c")
+        XCTAssertEqual(ids(), [.post("b")])
+        saved.insert("b")
+        XCTAssertTrue(ids().isEmpty)
+        saved.remove("c")
+        XCTAssertEqual(ids(), [.post("c")])
+        saved.removeAll()
+        XCTAssertEqual(ids(), [.post("a"), .post("b"), .divider, .post("c")])
+    }
+
     func testRefreshKeepsReturningRowsInDisplayOrderWithUpdatedContent() {
         let refreshed = [post("older"), post("b"), post("a", path: "updated"), post("backfill")]
         let seen = FeedStore.orderedSeen(refreshed, previousOrder: ["a", "gone", "b"])
