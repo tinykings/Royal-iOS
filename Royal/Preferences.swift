@@ -2,6 +2,7 @@ import SwiftUI
 
 // Preferences stored on this device.
 enum Preference {
+    static let homeOnLeft = "homeOnLeft"
     static let feedLayout = "feedLayout"
     static let includeRecommendations = "includeRecommendations"
     // The RSS feeds, as JSON; unset until the list is first changed.

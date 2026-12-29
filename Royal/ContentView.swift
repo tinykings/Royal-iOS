@@ -5,20 +5,67 @@ struct ContentView: View {
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.verticalSizeClass) private var verticalSizeClass
 
+    @AppStorage(Preference.homeOnLeft) private var homeOnLeft = false
+    @State private var savedOnly = false
+    @State private var playingFromSaved = false
+    @State private var fullscreen = false
+    @State private var playerHeight: CGFloat = 0
+
     var body: some View {
-        // Landscape has no room for the feed under the video.
-        let expanded = verticalSizeClass == .compact
-        let feedHidden = expanded && store.playingVideo != nil
-        VStack(spacing: 0) {
-            if let post = store.playingVideo {
-                VideoPanel(post: post, expanded: expanded)
-                    .id(post.id)
+        GeometryReader { geometry in
+            let size = geometry.size
+            let split = Self.showsBothFeeds(in: size)
+            let expanded = fullscreen || (!split && verticalSizeClass == .compact)
+            let hidden = expanded && store.playingVideo != nil
+            let width = split ? (size.width - 1) / 2 : size.width
+            let homeSide: Alignment = homeOnLeft ? .topLeading : .topTrailing
+            let savedSide: Alignment = homeOnLeft ? .topTrailing : .topLeading
+
+            ZStack(alignment: .top) {
+                ZStack {
+                    feed(saved: split ? .constant(false) : $savedOnly, split: split,
+                         hasPlayer: !split || !playingFromSaved)
+                        .frame(width: width)
+                        .frame(maxWidth: .infinity, alignment: homeSide)
+                    if split {
+                        Color(uiColor: .separator).frame(width: 1)
+                        feed(saved: .constant(true), split: true, hasPlayer: playingFromSaved)
+                            .frame(width: width)
+                            .frame(maxWidth: .infinity, alignment: savedSide)
+                    }
+                }
+                .opacity(hidden ? 0 : 1)
+                .allowsHitTesting(!hidden)
+                .accessibilityHidden(hidden)
+
+                // Keep the same web view alive when folding or swapping sides.
+                if let post = store.playingVideo {
+                    VideoPanel(post: post, expanded: expanded,
+                               toggleFullscreen: split || fullscreen ? { fullscreen.toggle() } : nil)
+                        .id(post.id)
+                        .frame(width: expanded ? size.width : width, height: expanded ? size.height : nil)
+                        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height in
+                            if !expanded { playerHeight = height }
+                        }
+                        .frame(maxWidth: .infinity, alignment: playingFromSaved ? savedSide : homeSide)
+                }
             }
-            FeedListView(keys: store.combinedKeys)
-                .frame(maxHeight: feedHidden ? 0 : .infinity)
-                .opacity(feedHidden ? 0 : 1)
-                .allowsHitTesting(!feedHidden)
-                .accessibilityHidden(feedHidden)
+        }
+        .onChange(of: store.playingVideo?.id) { fullscreen = false }
+        .task(id: store.combinedKeys) { await store.load(store.combinedKeys) }
+        .alert("Couldn't change subscription", isPresented: Binding(
+            get: { store.subscribeError != nil },
+            set: { if !$0 { store.subscribeError = nil } })) {
+            Button("OK", role: .cancel) {}
+        } message: {
+            Text(store.subscribeError ?? "")
+        }
+        .alert("Couldn't send YouTube feedback", isPresented: Binding(
+            get: { store.notInterestedError != nil },
+            set: { if !$0 { store.notInterestedError = nil } })) {
+            Button("OK", role: .cancel) {}
+        } message: {
+            Text(store.notInterestedError ?? "")
         }
         .task { await store.refreshLoginStatus() }
         .onChange(of: scenePhase) { _, phase in
@@ -31,5 +78,21 @@ struct ContentView: View {
         }
         .tint(.royalAccent)
         .environmentObject(store)
+    }
+
+    static func showsBothFeeds(in size: CGSize) -> Bool {
+        // Leave room for two feeds and for scrolling below a docked video.
+        size.width >= 620 && size.height >= 500
+    }
+
+    private func feed(saved: Binding<Bool>, split: Bool, hasPlayer: Bool) -> some View {
+        let docked = hasPlayer && store.playingVideo != nil
+        return FeedListView(savedOnly: saved, swapSides: split ? { homeOnLeft.toggle() } : nil,
+                            hasPlayer: docked, play: { post in
+            playingFromSaved = saved.wrappedValue
+            savedOnly = playingFromSaved
+            store.playingVideo = post
+        }, keys: store.combinedKeys)
+        .padding(.top, docked ? playerHeight : 0)
     }
 }

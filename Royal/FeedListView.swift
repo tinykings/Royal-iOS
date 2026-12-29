@@ -7,7 +7,10 @@ struct FeedListView: View {
     @Environment(\.openURL) private var openURL
     @State private var browserURL: BrowserURL?
     @State private var redditMedia: MediaSelection?
-    @State private var savedOnly = false
+    @Binding var savedOnly: Bool
+    let swapSides: (() -> Void)?
+    let hasPlayer: Bool
+    let play: (FeedPost) -> Void
     @State private var showingSettings = false
     @State private var isRefreshingHome = false
     @State private var dividerScrollTrigger = false
@@ -122,20 +125,6 @@ struct FeedListView: View {
                 .onChange(of: dividerScrollTrigger) {
                     proxy.scrollTo(HomeFeedRow.ID.divider, anchor: .top)
                 }
-                .alert("Couldn't change subscription", isPresented: Binding(
-                    get: { store.subscribeError != nil },
-                    set: { if !$0 { store.subscribeError = nil } })) {
-                    Button("OK", role: .cancel) {}
-                } message: {
-                    Text(store.subscribeError ?? "")
-                }
-                .alert("Couldn't send YouTube feedback", isPresented: Binding(
-                    get: { store.notInterestedError != nil },
-                    set: { if !$0 { store.notInterestedError = nil } })) {
-                    Button("OK", role: .cancel) {}
-                } message: {
-                    Text(store.notInterestedError ?? "")
-                }
                 .overlay(alignment: .bottom) {
                     if showingHome, let reason = store.redditFeedbackError {
                         VStack(spacing: 4) {
@@ -157,12 +146,18 @@ struct FeedListView: View {
                 .navigationBarTitleDisplayMode(.inline)
                 .toolbar {
                     PlainToolbarItem(placement: .principal) {
-                        Picker("Feed", selection: $savedOnly) {
-                            Text("Home").tag(false)
-                            Text("Saved").tag(true)
+                        if swapSides != nil {
+                            Text(savedOnly ? "Saved" : "Home")
+                                .font(.headline)
+                                .accessibilityAddTraits(.isHeader)
+                        } else {
+                            Picker("Feed", selection: $savedOnly) {
+                                Text("Home").tag(false)
+                                Text("Saved").tag(true)
+                            }
+                            .pickerStyle(.segmented)
+                            .frame(width: 160)
                         }
-                        .pickerStyle(.segmented)
-                        .frame(width: 160)
                     }
                     PlainToolbarItem(placement: .topBarLeading) {
                         if savedOnly {
@@ -174,7 +169,11 @@ struct FeedListView: View {
                         }
                     }
                     ToolbarItem(placement: .topBarTrailing) {
-                        Button("Settings", systemImage: "gearshape") { showingSettings = true }
+                        if savedOnly, let swapSides {
+                            Button("Swap Home and Saved", systemImage: "arrow.left.arrow.right", action: swapSides)
+                        } else {
+                            Button("Settings", systemImage: "gearshape") { showingSettings = true }
+                        }
                     }
                 }
                 .systemRefreshable(savedOnly || !Self.canPull) {
@@ -189,7 +188,6 @@ struct FeedListView: View {
                 }) {
                     SettingsView()
                 }
-                .task(id: keys) { await store.load(keys) }
                 .fullScreenCover(item: $browserURL) { item in
                     AppBrowser(url: item.url)
                         // Clear so the feed shows behind while swiping the browser away.
@@ -247,7 +245,7 @@ struct FeedListView: View {
 
     private func postRow(_ post: FeedPost) -> some View {
         let isSaved = store.isSaved(post)
-        return PostRow(post: post, showsDate: !savedOnly, layout: store.playingVideo == nil ? feedLayout : .list, saved: isSaved,
+        return PostRow(post: post, showsDate: !savedOnly, layout: hasPlayer ? .list : feedLayout, saved: isSaved,
                        playing: store.playingVideo?.id == post.id,
                        onMediaTap: { redditMedia = MediaSelection(media: $0, title: post.title) })
             .contentShape(RoundedRectangle(cornerRadius: PostRow.cornerRadius))
@@ -355,7 +353,7 @@ struct FeedListView: View {
     private func open(_ post: FeedPost) {
         if post.source == .youtube {
             if post.videoId != nil, URL(string: post.url) != nil {
-                store.playingVideo = post
+                play(post)
             } else if let url = URL(string: post.url) {
                 openURL(url)
             }

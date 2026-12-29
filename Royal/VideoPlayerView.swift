@@ -1,15 +1,14 @@
 import SwiftUI
 import WebKit
 
-// Docked player above the tabs: the video at 16:9 with a bar below naming it and
-// closing it. In landscape it fills the screen, with the close button in the margin
-// beside the video. Both keep clear of YouTube's own controls (tap the video), which
-// handle fullscreen and the rest. The web view stays alive across both, so playback
-// continues while feeds scroll and tabs switch.
+// Keep the same web view when expanding from a feed to the whole display.
+// Compact landscape expands automatically. On a wide display the player bar
+// also offers a way to expand and return without using YouTube's controls.
 struct VideoPanel: View {
     @EnvironmentObject private var store: FeedStore
     let post: FeedPost
     let expanded: Bool
+    let toggleFullscreen: (() -> Void)?
 
     var body: some View {
         VStack(spacing: 0) {
@@ -30,7 +29,7 @@ struct VideoPanel: View {
                     .accessibilityElement(children: .combine)
                     .accessibilityLabel("Playing \(post.title), \(post.label)")
                     Spacer(minLength: 0)
-                    closeButton
+                    playerControls
                 }
                 .padding(.horizontal, 16)
                 .padding(.vertical, 8)
@@ -41,14 +40,29 @@ struct VideoPanel: View {
         .ignoresSafeArea(edges: expanded ? .horizontal : [])
         .overlay(alignment: .topTrailing) {
             if expanded {
-                closeButton
+                playerControls
                     .foregroundStyle(.white)
                     .padding(12)
                     .ignoresSafeArea()
             }
         }
         .background(Color.black.ignoresSafeArea())
+        .accessibilityAddTraits(expanded ? .isModal : [])
         .statusBarHidden(expanded)
+    }
+
+    private var playerControls: some View {
+        HStack(spacing: 12) {
+            if let toggleFullscreen {
+                Button(expanded ? "Exit Full Screen" : "Full Screen",
+                       systemImage: expanded ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right",
+                       action: toggleFullscreen)
+                    .labelStyle(.iconOnly)
+                    .frame(width: 32, height: 32)
+                    .contentShape(Rectangle())
+            }
+            closeButton
+        }
     }
 
     private var closeButton: some View {
