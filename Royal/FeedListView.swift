@@ -5,6 +5,7 @@ import WebKit
 struct FeedListView: View {
     @EnvironmentObject private var store: FeedStore
     @Environment(\.openURL) private var openURL
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var browserURL: BrowserURL?
     @State private var redditMedia: MediaSelection?
     @Binding var savedOnly: Bool
@@ -285,17 +286,12 @@ struct FeedListView: View {
 
     private func saveButton(for post: FeedPost, isSaved: Bool) -> some View {
         Button {
-            // Every visible row reads whether a post is saved, so this publishes to the
-            // whole list. Applying it while the swipe is still closing, inside withAnimation,
-            // reconfigures that lazy list and it corrects its scroll position onto the wrong
-            // row, usually the bottom. Apply the change once this action has returned, and
-            // keep the list itself out of the animation.
+            // Let the swipe action return before List animates the removal and
+            // the corresponding insertion in the other feed.
             let saving = !isSaved
             Task { @MainActor in
                 guard store.isSaved(post) != saving else { return }
-                var transaction = Transaction()
-                transaction.disablesAnimations = true
-                withTransaction(transaction) {
+                withAnimation(reduceMotion ? nil : .smooth(duration: 0.32)) {
                     store.toggleSaved(post)
                 }
             }
