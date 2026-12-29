@@ -51,6 +51,8 @@ struct ContentView: View {
                 }
             }
         }
+        // Extend only the backdrop beneath the Duo's vertical system controls.
+        .background(Color(.systemGroupedBackground), ignoresSafeAreaEdges: .all)
         .onChange(of: store.playingVideo?.id) { fullscreen = false }
         .task(id: store.combinedKeys) { await store.load(store.combinedKeys) }
         .alert("Couldn't change subscription", isPresented: Binding(

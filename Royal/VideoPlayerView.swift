@@ -33,7 +33,7 @@ struct VideoPanel: View {
                 }
                 .padding(.horizontal, 16)
                 .padding(.vertical, 8)
-                .background(Color(.secondarySystemGroupedBackground))
+                .background(Color(.secondarySystemGroupedBackground), ignoresSafeAreaEdges: [])
             }
         }
         // The video centers across the whole width, leaving margins for the close button.
@@ -46,7 +46,7 @@ struct VideoPanel: View {
                     .ignoresSafeArea()
             }
         }
-        .background(Color.black.ignoresSafeArea())
+        .background(Color.black, ignoresSafeAreaEdges: expanded ? .all : .top)
         .accessibilityAddTraits(expanded ? .isModal : [])
         .statusBarHidden(expanded)
     }
