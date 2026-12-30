@@ -62,8 +62,10 @@ struct ContentView: View {
                         AppBrowser(url: url, expanded: full,
                                    toggleFullscreen: split ? { browsers.toggleFullscreen(pane) } : nil,
                                    close: { browsers.close(pane) })
-                            .frame(width: full ? size.width : width, height: size.height)
+                            .frame(width: full ? size.width : width)
+                            // Clip sideways swipes at the divider, including the bars outside the safe area.
                             .clipped()
+                            .ignoresSafeArea(.container, edges: .vertical)
                             .frame(maxWidth: .infinity, alignment: pane == .saved ? savedSide : homeSide)
                             .opacity(visible ? 1 : 0)
                             .allowsHitTesting(visible)
