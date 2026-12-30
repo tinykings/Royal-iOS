@@ -16,3 +16,30 @@ final class FeedLayoutTests: XCTestCase {
         }
     }
 }
+
+extension FeedLayoutTests {
+    func testBrowsersExpandAndCloseIndependently() throws {
+        let home = try XCTUnwrap(URL(string: "https://example.org"))
+        let saved = try XCTUnwrap(URL(string: "https://reddit.com"))
+        var browsers = FeedBrowsers()
+        browsers.open(home, in: .home)
+        browsers.open(saved, in: .saved)
+        XCTAssertNil(browsers.fullScreenPane(split: true))
+        XCTAssertEqual(browsers.fullScreenPane(split: false), .saved)
+
+        browsers.toggleFullscreen(.home)
+        XCTAssertEqual(browsers.fullScreenPane(split: true), .home)
+        XCTAssertEqual(browsers.fullScreenPane(split: false), .home)
+        browsers.toggleFullscreen(.home)
+        XCTAssertNil(browsers.fullScreenPane(split: true))
+        XCTAssertEqual(browsers.pages, [.home: home, .saved: saved])
+
+        browsers.toggleFullscreen(.saved)
+        browsers.close(.saved)
+        XCTAssertNil(browsers.fullScreenPane(split: true))
+        XCTAssertEqual(browsers.fullScreenPane(split: false), .home)
+        XCTAssertEqual(browsers.pages, [.home: home])
+        browsers.close(.home)
+        XCTAssertNil(browsers.fullScreenPane(split: false))
+    }
+}

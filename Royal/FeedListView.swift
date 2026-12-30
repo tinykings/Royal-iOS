@@ -13,6 +13,7 @@ struct FeedListView: View {
     let showsSettings: Bool
     let hasPlayer: Bool
     let play: (FeedPost) -> Void
+    let openInPane: (URL) -> Void
     @State private var showingSettings = false
     @State private var isRefreshingHome = false
     @State private var dividerScrollTrigger = false
@@ -338,6 +339,8 @@ struct FeedListView: View {
         if post.source == .youtube {
             if post.videoId != nil, URL(string: post.url) != nil {
                 play(post)
+            } else if showsBothFeeds {
+                openInBrowser(post.url)
             } else if let url = URL(string: post.url) {
                 openURL(url)
             }
@@ -350,6 +353,8 @@ struct FeedListView: View {
         guard let url = URL(string: string) else { return }
         if !["http", "https"].contains(url.scheme ?? "") {
             openURL(url)
+        } else if showsBothFeeds {
+            openInPane(url)
         } else {
             // Reddit pages open with the app's login, so voting and replying work; the
             // Safari view has Safari's own logins. Other sites get Safari's reader and blockers.
@@ -503,6 +508,9 @@ struct BrowserURL: Identifiable {
 // browser, sliding it off to show the feed behind.
 struct AppBrowser: View {
     let url: URL
+    var expanded = false
+    var toggleFullscreen: (() -> Void)?
+    var close: (() -> Void)?
     @StateObject private var page = BrowserPage()
     @Environment(\.dismiss) private var dismiss
     @Environment(\.openURL) private var openURL
@@ -520,6 +528,10 @@ struct AppBrowser: View {
         }
     }
 
+    private func closeBrowser() {
+        if let close { close() } else { dismiss() }
+    }
+
     // Follows the swipe, then either slides the browser away or springs it back.
     private func edgeSwipe(width: CGFloat) -> EdgeSwipe {
         EdgeSwipe(
@@ -532,7 +544,7 @@ struct AppBrowser: View {
                         // Already off screen; the cover's own slide down would bring it back into view.
                         var transaction = Transaction()
                         transaction.disablesAnimations = true
-                        withTransaction(transaction) { dismiss() }
+                        withTransaction(transaction) { closeBrowser() }
                     }
                 } else {
                     withAnimation(.spring(duration: 0.25)) { swipeOffset = 0 }
@@ -548,7 +560,15 @@ struct AppBrowser: View {
                 .navigationBarTitleDisplayMode(.inline)
                 .toolbar {
                     ToolbarItem(placement: .cancellationAction) {
-                        Button("Done") { dismiss() }
+                        Button("Done") { closeBrowser() }
+                    }
+                    if let toggleFullscreen {
+                        ToolbarItem(placement: .topBarTrailing) {
+                            Button(expanded ? "Exit Full Screen" : "Full Screen",
+                                   systemImage: expanded ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right",
+                                   action: toggleFullscreen)
+                                .labelStyle(.iconOnly)
+                        }
                     }
                     ToolbarItemGroup(placement: .bottomBar) {
                         Button("Back", systemImage: "chevron.backward") { page.webView?.goBack() }

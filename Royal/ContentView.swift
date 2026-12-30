@@ -8,6 +8,7 @@ struct ContentView: View {
     @AppStorage(Preference.homeOnLeft) private var homeOnLeft = false
     @State private var savedOnly = false
     @State private var playingFromSaved = false
+    @State private var browsers = FeedBrowsers()
     @State private var fullscreen = false
     @State private var playerHeight: CGFloat = 0
 
@@ -17,6 +18,7 @@ struct ContentView: View {
             let split = Self.showsBothFeeds(in: size)
             let expanded = fullscreen || (!split && verticalSizeClass == .compact)
             let hidden = expanded && store.playingVideo != nil
+            let fullBrowser = browsers.fullScreenPane(split: split)
             let width = split ? (size.width - 1) / 2 : size.width
             let homeSide: Alignment = homeOnLeft ? .topLeading : .topTrailing
             let savedSide: Alignment = homeOnLeft ? .topTrailing : .topLeading
@@ -25,11 +27,13 @@ struct ContentView: View {
                 ZStack {
                     feed(saved: split ? .constant(false) : $savedOnly, split: split,
                          hasPlayer: !split || !playingFromSaved)
+                        .accessibilityHidden(fullBrowser != nil || browsers.pages[.home] != nil)
                         .frame(width: width)
                         .frame(maxWidth: .infinity, alignment: homeSide)
                     if split {
                         Color(uiColor: .separator).frame(width: 1)
                         feed(saved: .constant(true), split: true, hasPlayer: playingFromSaved)
+                            .accessibilityHidden(fullBrowser != nil || browsers.pages[.saved] != nil)
                             .frame(width: width)
                             .frame(maxWidth: .infinity, alignment: savedSide)
                     }
@@ -43,11 +47,28 @@ struct ContentView: View {
                     VideoPanel(post: post, expanded: expanded,
                                toggleFullscreen: split || fullscreen ? { fullscreen.toggle() } : nil)
                         .id(post.id)
+                        .accessibilityHidden(!hidden && (fullBrowser != nil || browsers.pages[playingFromSaved ? .saved : .home] != nil))
                         .frame(width: expanded ? size.width : width, height: expanded ? size.height : nil)
                         .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height in
                             if !expanded { playerHeight = height }
                         }
                         .frame(maxWidth: .infinity, alignment: playingFromSaved ? savedSide : homeSide)
+                }
+                // Resize in place so expanding, swapping sides and folding retain web history.
+                ForEach(FeedPane.allCases, id: \.self) { pane in
+                    if let url = browsers.pages[pane] {
+                        let full = fullBrowser == pane
+                        let visible = !hidden && (fullBrowser == nil || full)
+                        AppBrowser(url: url, expanded: full,
+                                   toggleFullscreen: split ? { browsers.toggleFullscreen(pane) } : nil,
+                                   close: { browsers.close(pane) })
+                            .frame(width: full ? size.width : width, height: size.height)
+                            .clipped()
+                            .frame(maxWidth: .infinity, alignment: pane == .saved ? savedSide : homeSide)
+                            .opacity(visible ? 1 : 0)
+                            .allowsHitTesting(visible)
+                            .accessibilityHidden(!visible)
+                    }
                 }
             }
             .feedToolbarLayout()
@@ -95,6 +116,8 @@ struct ContentView: View {
             playingFromSaved = saved.wrappedValue
             savedOnly = playingFromSaved
             store.playingVideo = post
+        }, openInPane: { url in
+            browsers.open(url, in: saved.wrappedValue ? .saved : .home)
         }, keys: store.combinedKeys)
         .padding(.top, docked ? playerHeight : 0)
     }
@@ -109,5 +132,33 @@ private extension View {
         } else {
             self
         }
+    }
+}
+
+enum FeedPane: CaseIterable { case home, saved }
+
+struct FeedBrowsers {
+    private(set) var pages: [FeedPane: URL] = [:]
+    private var expanded: FeedPane?
+    private var mostRecent: FeedPane?
+
+    mutating func open(_ url: URL, in pane: FeedPane) {
+        pages[pane] = url
+        mostRecent = pane
+    }
+
+    mutating func toggleFullscreen(_ pane: FeedPane) {
+        expanded = expanded == pane ? nil : pane
+        mostRecent = pane
+    }
+
+    mutating func close(_ pane: FeedPane) {
+        pages[pane] = nil
+        if expanded == pane { expanded = nil }
+        if mostRecent == pane { mostRecent = pages.keys.first }
+    }
+
+    func fullScreenPane(split: Bool) -> FeedPane? {
+        split ? expanded : mostRecent
     }
 }
