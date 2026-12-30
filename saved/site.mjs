@@ -134,19 +134,19 @@ export function createSite({ storage, pending, locks, fetcher, config = SITE_CLO
       }
       return view();
     }),
-    cachedHome: account => exclusive(async () => {
+    cachedHome: (account, existingFeeds) => exclusive(async () => {
       const settings = await library.settings();
       if (!account || settings?.account !== account || !await getToken()) return null;
       const snapshot = (await store.get(HOME_KEY))[HOME_KEY];
-      return snapshot?.owner === accountLibraryKey(settings) ? restoreHome(snapshot) : null;
+      return snapshot?.owner === accountLibraryKey(settings) ? restoreHome(snapshot, existingFeeds) : null;
     }),
     noteHome: (home, account) => exclusive(async () => {
       const settings = await library.settings();
       if (account && settings?.account === account && await getToken()) {
         if (home) {
-          const { rows, newCount, divider, history: { time, videos } } = home;
-          await library.noteHome(rows);
-          await store.set({ [HOME_KEY]: { owner: accountLibraryKey(settings), rows, newCount, divider, time, videos } });
+          const { rows, newCount, divider, history: { time, videos, rssFeeds } } = home;
+          await library.noteHome(rows, home.olderRSS);
+          await store.set({ [HOME_KEY]: { owner: accountLibraryKey(settings), rows, newCount, divider, time, videos, rssFeeds } });
         } else await store.remove(HOME_KEY);
       }
       return view();

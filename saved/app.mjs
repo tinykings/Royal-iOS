@@ -2,7 +2,7 @@
 // Storage, sign-in and sync are in site.mjs; posts render as in iOS Saved.
 import { createSite, describeCloudKitError, CloudKitError, takeCallback } from "./site.mjs";
 import { SYNC_SETTINGS_KEY } from "./shared/store.mjs";
-import { loadHomeSources, homePosts, splitHome } from "./shared/home.mjs";
+import { collectRSS, loadHomeSources, homePosts, splitHome } from "./shared/home.mjs";
 import { feedAddress } from "./shared/rss.mjs";
 import { providers, problem, request } from "./shared/feeds.mjs";
 
@@ -333,20 +333,20 @@ async function refreshHome(initial = false) {
     delete lists.rss;
     rssResults.clear();
     if (urls.length && !companion.rss) warnings.push("Update Royal Companion to load RSS feeds.");
+    let rssFeeds = home?.history.rssFeeds ?? [], older = [];
     if (resultRSS?.results) {
       const activeURLs = new Set(current.rss?.feeds.map(item => item.url));
-      const articles = [];
+      const feeds = new Map();
       resultRSS.results.forEach((result, index) => {
         if (!activeURLs.has(urls[index])) return;
         rssResults.set(urls[index], { title: result.title, error: result.error });
-        if (result.posts) articles.push(...result.posts);
+        if (result.posts) feeds.set(urls[index], result.posts);
       });
       if (resultRSS.results.some(result => result.error === "permission")) {
         warnings.push(problem("rss", "permission"));
       }
       if (resultRSS.results.some(result => result.error === "failed")) warnings.push("Check Settings for RSS feeds that failed to load.");
-      const unique = new Map(articles.map(post => [post.id, post]));
-      lists.rss = [...unique.values()].sort((a, b) => b.created - a.created).slice(0, 100);
+      ({ posts: lists.rss, older, loaded: rssFeeds } = collectRSS(feeds, rssFeeds));
     } else if (companion.rss && urls.length) warnings.push("Couldn’t load RSS. Check Royal Companion and refresh.");
     if (current.recommendations && !companion.recommendations) {
       warnings.push("Update Royal Companion to include recommendations from your iPhone settings.");
@@ -355,6 +355,7 @@ async function refreshHome(initial = false) {
       delete lists.redditHome;
       delete lists.youtubeHome;
     }
+    const previousYouTube = lists.youtubeHome ?? home?.rows.filter(p => p.source === "youtube" && p.recommended);
     for (const [key, result] of updates) {
       const source = key.replace(/Home$/, "");
       if (result.error || result.partial) {
@@ -365,7 +366,7 @@ async function refreshHome(initial = false) {
       if (result.posts) lists[key] = result.posts;
       else if (["permission", "login", "offline"].includes(result.error)) delete lists[key];
     }
-    const posts = homePosts(lists, recommendations);
+    const posts = homePosts(lists, recommendations, previousYouTube);
     const hadRows = Boolean(home?.rows.length);
     const active = feed === "home";
     const anchor = active && readingPosition();
@@ -380,7 +381,10 @@ async function refreshHome(initial = false) {
       await site.noteHome(null, current.sync.account);
       if (generation !== session) return;
     } else if (loaded) {
-      home = splitHome(posts, lists.youtube ?? [], current.seen, home?.history);
+      const seen = { ...current.seen, ids: [...current.seen.ids, ...older] };
+      home = splitHome(posts, lists.youtube ?? [], seen, home?.history);
+      home.history.rssFeeds = rssFeeds;
+      home.olderRSS = older;
     } else if (home) {
       const remaining = new Set(posts.map(post => post.id));
       const count = home.rows.slice(0, home.newCount).filter(post => remaining.has(post.id)).length;
@@ -625,7 +629,7 @@ if (callback?.token) {
 companion = await handshake;
 if (companion.connected && current.signedIn && current.sync.enabled) {
   const generation = session;
-  const cached = await site.cachedHome(current.sync.account);
+  const cached = await site.cachedHome(current.sync.account, current.rss?.feeds.map(feed => feed.url));
   if (generation === session) {
     feed = "home";
     home = cached;

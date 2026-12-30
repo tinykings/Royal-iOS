@@ -546,6 +546,9 @@ async function fetchYouTubeContinuation(html, token) {
   const version = youTubeSetting(html, "INNERTUBE_CLIENT_VERSION") ?? "2.20261101.00.00";
   const visitor = youTubeSetting(html, "VISITOR_DATA");
   const headers = {
+    "Content-Type": "application/json",
+    "X-Origin": YOUTUBE,
+    "X-YouTube-Bootstrap-Logged-In": "1",
     "X-Goog-AuthUser": youTubeSetting(html, "SESSION_INDEX") ?? "0",
     "X-YouTube-Client-Name": "1",
     "X-YouTube-Client-Version": version,
@@ -563,7 +566,12 @@ async function fetchYouTubeContinuation(html, token) {
   });
   if (!response.ok) throw new Error(`YouTube HTTP ${response.status}`);
   const data = JSON.parse(await response.text());
-  return (data.onResponseReceivedActions ?? []).flatMap((action) =>
+  const actions = data.onResponseReceivedActions ?? data.onResponseReceivedEndpoints;
+  if (data.responseContext?.mainAppWebResponseContext?.loggedOut ||
+      !actions?.some(action => action.appendContinuationItemsAction || action.reloadContinuationItemsCommand)) {
+    throw new Error("YouTube continuation unavailable");
+  }
+  return actions.flatMap((action) =>
     action.appendContinuationItemsAction?.continuationItems
       ?? action.reloadContinuationItemsCommand?.continuationItems ?? []);
 }

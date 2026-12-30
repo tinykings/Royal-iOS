@@ -54,8 +54,10 @@ Companion opens Reddit Home in a temporary background tab and uses Chrome’s
 scripting permission to read the rendered cards. Leave the tab in the background
 so Companion can close it. Switching to it interrupts the read. Like opening
 Reddit normally, this can add entries to browser history. Home history syncs across devices.
-Older YouTube pages may fail to
-load even when the first page works. Provider data formats can change.
+If a later YouTube page fails, Companion tries scrolling Subscriptions in
+a temporary background tab. This may add a history entry. Leave it in the
+background so Companion can close it. If recovery fails, Home keeps the
+videos it loaded and reports the partial result. Provider data formats can change.
 
 ## RSS feeds
 

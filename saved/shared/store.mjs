@@ -95,8 +95,11 @@ export function createLibrary({ storage, now = () => Date.now(), onChange = () =
         return next.feeds.length === (state.rss?.feeds.length ?? 0) ? state : { ...state, rss: next };
       }, { rss });
     },
-    async noteHome(posts) {
-      const ids = posts.map(p => p.id);
+    async noteHome(posts, olderRSS = []) {
+      const shown = posts.map(p => p.id);
+      const other = new Set(olderRSS);
+      for (const id of shown) other.delete(id);
+      const ids = [...other, ...shown];
       await userChange(state => {
         const seen = mergeSeen(state.seen, { ids: [], sources: posts.map(p => p.source) }, ids);
         return seen === state.seen ? state : { ...state, seen };

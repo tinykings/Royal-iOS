@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { splitHome, homePosts, loadHomeSources } from "../shared/home.mjs";
+import { splitHome, homePosts, loadHomeSources, collectRSS } from "../shared/home.mjs";
 import { mergeSeen } from "../shared/sync.mjs";
 
 const post = id => ({ id, url: "https://example.com/" + id, source: id.startsWith("y") ? "youtube" : "reddit" });
@@ -79,4 +79,24 @@ test("fast providers wait for a slow phone history pull before Home counts new p
   const result = splitHome(homePosts(lists, recommendations), [], history, previous);
   assert.equal(result.newCount, 1);
   assert.equal(result.rows[0].id, "fresh");
+});
+
+test("each new RSS feed contributes up to five new posts, even after an empty first read", () => {
+  const feed = name => Array.from({ length: 8 }, (_, created) =>
+    ({ ...post(name + created), source: "rss", created }));
+  const first = collectRSS([["a", feed("a")], ["b", []]]);
+  assert.deepEqual(first.loaded, ["a"]);
+  assert.deepEqual(first.older, ["a2", "a1", "a0"]);
+  const next = collectRSS([["a", feed("a")], ["b", feed("b")]], first.loaded);
+  assert.deepEqual(next.older, ["b2", "b1", "b0"]);
+  const result = splitHome(next.posts, [], { ids: [...ids(first.posts), ...next.older], sources: ["rss"] }, previous);
+  assert.equal(result.newCount, 5);
+  assert.deepEqual(ids(result.rows.slice(0, 5)), ["b7", "b6", "b5", "b4", "b3"]);
+  assert.equal(result.rows.length, 16);
+});
+
+test("Home prioritizes newly returned YouTube recommendations and excludes NSFW posts", () => {
+  const lists = { reddit: [{ ...post("a"), nsfw: true }], youtubeHome: ["y1", "y2", "y3", "y4"].map(post) };
+  assert.deepEqual(ids(homePosts(lists, true, [post("y3"), post("y1")])), ["y2", "y4", "y1", "y3"]);
+  assert.deepEqual(homePosts(lists, false), []);
 });

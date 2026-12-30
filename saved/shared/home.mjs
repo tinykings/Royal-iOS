@@ -15,15 +15,35 @@ export async function loadHomeSources(request, syncSettings) {
 }
 
 // Keep subscriptions ahead of duplicates from either recommendation feed.
-export function homePosts(lists, recommendations) {
+export function homePosts(lists, recommendations, previousYouTube = []) {
   const regular = [lists.reddit ?? [], lists.rss ?? [], lists.youtube ?? []];
-  if (!recommendations) return mix(regular);
+  if (!recommendations) return mix(regular).filter(post => !post.nsfw);
   const ids = new Set(regular.flat().map(post => post.id));
   const urls = new Set(regular.flat().map(post => post.url));
-  const extras = [lists.redditHome ?? [], lists.youtubeHome ?? []].map(posts => posts
+  const known = new Set(previousYouTube.map(post => post.id));
+  const videos = lists.youtubeHome ?? [];
+  const ranked = [...videos.filter(post => !known.has(post.id)), ...videos.filter(post => known.has(post.id))];
+  const extras = [lists.redditHome ?? [], ranked].map(posts => posts
     .filter(post => !ids.has(post.id) && !urls.has(post.url))
     .map(post => ({ ...post, recommended: true })));
-  return mix([...regular, ...extras]);
+  return mix([...regular, ...extras]).filter(post => !post.nsfw);
+}
+
+// Like FeedStore.fetchRSS, only the newest five articles from each site
+// count as new the first time it returns posts. Empty or failed reads can retry.
+export function collectRSS(feeds, previous = []) {
+  const loaded = new Set(previous);
+  const articles = new Map(), older = [];
+  for (const [url, posts] of feeds) {
+    if (!posts?.length) continue;
+    if (!loaded.has(url)) {
+      loaded.add(url);
+      older.push(...posts.toSorted((a, b) => b.created - a.created).slice(5).map(post => post.id));
+    }
+    for (const post of posts) if (!articles.has(post.id)) articles.set(post.id, post);
+  }
+  const posts = [...articles.values()].sort((a, b) => b.created - a.created).slice(0, 100);
+  return { posts, older, loaded: [...loaded] };
 }
 
 // Match FeedStore.splitByRefresh and orderedSeen. Freeze the split for this
@@ -62,20 +82,25 @@ export function splitHome(posts, videos, seen, previous, now = Date.now()) {
   return {
     rows, newCount: fresh.length,
     divider: fresh.length && fresh.length < rows.length ? previous?.time : null,
-    history: { time: now, order: rows.map(p => p.id), videos: [...priorVideos, ...ids].slice(-1000) },
+    history: { time: now, rssFeeds: previous?.rssFeeds ?? [], order: rows.map(p => p.id), videos: [...priorVideos, ...ids].slice(-1000) },
   };
 }
 
 // Restore the split as displayed. The synced seen set already includes these
 // rows, so running splitHome again would move every post below the divider.
-export function restoreHome(snapshot) {
+export function restoreHome(snapshot, existingFeeds = []) {
   if (!snapshot) return null;
-  const { rows, newCount, divider, time, videos } = snapshot;
-  if (!Array.isArray(rows) || !rows.length || rows.length > 500 ||
+  const { rows, newCount, divider, time, videos, rssFeeds = existingFeeds } = snapshot;
+  if (!Array.isArray(rssFeeds) || rssFeeds.some(url => typeof url !== "string") ||
+      !Array.isArray(rows) || !rows.length || rows.length > 500 ||
       !Number.isInteger(newCount) || newCount < 0 || newCount > rows.length ||
       !Number.isFinite(time) || (divider != null && !Number.isFinite(divider)) ||
       !Array.isArray(videos) || videos.length > 1000 || videos.some(id => typeof id !== "string")) return null;
   const posts = rows.map(normalizePost);
   if (posts.includes(null)) return null;
-  return { rows: posts, newCount, divider, history: { time, videos, order: posts.map(p => p.id) } };
+  const visible = posts.filter(post => !post.nsfw);
+  if (!visible.length) return null;
+  const count = posts.slice(0, newCount).filter(post => !post.nsfw).length;
+  return { rows: visible, newCount: count, divider: count && count < visible.length ? divider : null,
+    history: { time, videos, rssFeeds, order: visible.map(p => p.id) } };
 }
