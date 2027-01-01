@@ -158,7 +158,7 @@ final class FeedSession: NSObject, WKNavigationDelegate, WKScriptMessageHandlerW
             };
             \(body)
             return { fetchReddit, redditForYouURL, parseRedditHome, showFewerRedditPosts, fetchSubscribedSubreddits,
-                     fetchYouTube, NotLoggedInError };
+                     fetchYouTube, fetchYouTubeChannels, NotLoggedInError };
             })();
 
             """
@@ -510,6 +510,12 @@ final class FeedSession: NSObject, WKNavigationDelegate, WKScriptMessageHandlerW
                                    ["nsfw": Self.showsNSFW])
         guard let json = result as? String else { throw FeedError.failed("No result from page") }
         return try JSONDecoder().decode([String].self, from: Data(json.utf8))
+    }
+
+    func youTubeChannels() async throws -> Set<String> {
+        let result = try await run(sourcesScript + "return JSON.stringify(await Royal.fetchYouTubeChannels());")
+        guard let json = result as? String else { throw FeedError.failed("No channel list from YouTube") }
+        return try JSONDecoder().decode(Set<String>.self, from: Data(json.utf8))
     }
 
     func posts(_ key: FeedKey, limit: Int = 100) async throws -> Page {

@@ -153,7 +153,7 @@ final class FeedStore: ObservableObject {
     }
 
     // Channels subscribed to or unsubscribed from in the app while it runs, over what the
-    // subscriptions feed shows.
+    // channel directory shows.
     @Published private var subscriptionChanges: [String: Bool] = [:]
     // Channels with a subscribe request on the way.
     @Published private(set) var subscribing: Set<String> = []
@@ -257,20 +257,24 @@ final class FeedStore: ObservableObject {
         }
     }
 
-    // Whether the account follows the video's channel, as far as the app knows: changed here,
-    // or with a video in the subscriptions feed.
-    func isSubscribed(_ post: FeedPost) -> Bool {
-        guard let channel = post.channelId else { return false }
-        return subscriptionChanges[channel] ?? state(.youtube).posts.contains { $0.channelId == channel }
+    @Published private var youTubeChannels: Set<String>?
+
+    func isSubscribed(_ post: FeedPost) -> Bool? {
+        guard let channel = post.channelId else { return nil }
+        if let changed = subscriptionChanges[channel] { return changed }
+        return youTubeChannels?.contains(channel)
     }
 
-    func toggleSubscribed(_ post: FeedPost) async {
-        guard let channel = post.channelId, !subscribing.contains(channel) else { return }
-        let subscribe = !isSubscribed(post)
+    func toggleSubscribed(_ post: FeedPost, currentlySubscribed: Bool) async {
+        guard let channel = post.channelId, !subscribing.contains(channel),
+              isSubscribed(post) == currentlySubscribed else { return }
+        let accountVersion = recommendationAccountVersion
+        let subscribe = !currentlySubscribed
         subscribing.insert(channel)
         defer { subscribing.remove(channel) }
         do {
             try await session.setSubscribed(channelId: channel, subscribe)
+            guard accountVersion == recommendationAccountVersion else { return }
             subscriptionChanges[channel] = subscribe
         } catch {
             subscribeError = error.localizedDescription
@@ -332,6 +336,7 @@ final class FeedStore: ObservableObject {
         let state = state(key)
         let accountVersion = recommendationAccountVersion
         let redditVersion = redditAccountVersion
+        if key == .youtubeHome { youTubeChannels = nil }
         do {
             let page = key == .rss ? try await fetchRSS() : try await session.posts(key)
             guard key.source != .reddit || redditVersion == redditAccountVersion else { return }
@@ -361,6 +366,15 @@ final class FeedStore: ObservableObject {
             let current = self.state(key)
             feeds[key] = FeedState(posts: current.posts, notInterestedTokens: current.notInterestedTokens,
                                    redditHome: current.redditHome, error: error.localizedDescription, loaded: true, loadedAt: current.loadedAt)
+        }
+        if key == .youtubeHome {
+            let previous = subscriptionChanges
+            let channels = try? await session.youTubeChannels()
+            guard accountVersion == recommendationAccountVersion else { return }
+            youTubeChannels = channels
+            if channels != nil {
+                subscriptionChanges = subscriptionChanges.filter { previous[$0.key] != $0.value }
+            }
         }
         loggedIn[key.source] = await session.isLoggedIn(key.source)
     }
@@ -616,6 +630,8 @@ final class FeedStore: ObservableObject {
         }
         if source == .youtube {
             recommendationAccountVersion &+= 1
+            subscriptionChanges.removeAll()
+            youTubeChannels = nil
             dismissedRecommendations.removeAll()
             notInterestedError = nil
             feeds[.youtubeHome] = FeedState()

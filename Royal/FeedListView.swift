@@ -304,10 +304,10 @@ struct FeedListView: View {
     // On YouTube's recommendations, following the video's channel, or no longer following it.
     @ViewBuilder
     private func subscribeButton(for post: FeedPost) -> some View {
-        if !savedOnly, post.recommended == true, post.source == .youtube, let channel = post.channelId {
-            let subscribed = store.isSubscribed(post)
+        if !savedOnly, post.recommended == true, post.source == .youtube, let channel = post.channelId,
+           let subscribed = store.isSubscribed(post) {
             Button {
-                Task { await store.toggleSubscribed(post) }
+                Task { await store.toggleSubscribed(post, currentlySubscribed: subscribed) }
             } label: {
                 Label(subscribed ? "Unsubscribe" : "Subscribe",
                       systemImage: subscribed ? "person.crop.circle.badge.minus" : "person.crop.circle.badge.plus")

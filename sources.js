@@ -419,8 +419,8 @@ function youTubeNotInterestedToken(menu, text) {
   return visit(menu);
 }
 
-// The page's videos, and the token for the next page of them when the page has more.
-function parseYouTubePage(html, limit, notInterestedTokens) {
+// The selected tab of a signed-in YouTube page.
+function youTubePageContent(html) {
   if (/"LOGGED_IN"\s*:\s*false/.test(html)) throw new NotLoggedInError("YouTube session is logged out");
   const assignment = /(?:var\s+ytInitialData|window\["ytInitialData"\]|ytInitialData)\s*=\s*/g;
   let data;
@@ -450,7 +450,45 @@ function parseYouTubePage(html, limit, notInterestedTokens) {
   const tabs = data.contents?.twoColumnBrowseResultsRenderer?.tabs;
   const selected = tabs?.find((tab) => tab.tabRenderer?.selected)?.tabRenderer;
   if (!data.contents) throw new Error("YouTube feed unavailable. Check login and consent on YouTube.");
-  return youTubeVideos(selected?.content ?? data.contents, limit, [], notInterestedTokens);
+  return selected?.content ?? data.contents;
+}
+
+function parseYouTubePage(html, limit, notInterestedTokens) {
+  return youTubeVideos(youTubePageContent(html), limit, [], notInterestedTokens);
+}
+
+// The uploads feed is bounded. Only the channel directory can establish absence.
+export async function fetchYouTubeChannels() {
+  const html = await fetchYouTubePage("/feed/channels");
+  let page = youTubePageContent(html);
+  const ids = new Set();
+  const seen = new Set();
+  for (;;) {
+    let token;
+    let rows = 0;
+    function visit(node) {
+      if (!node || typeof node !== "object") return;
+      const row = node.channelRenderer ?? node.gridChannelRenderer;
+      if (row || node.lockupViewModel) {
+        const id = row?.channelId ?? node.lockupViewModel?.contentId;
+        if (!/^UC[\w-]{22}$/.test(id)) throw new Error("Unknown YouTube channel row");
+        ids.add(id);
+        rows++;
+        return;
+      }
+      if (node.continuationItemRenderer) {
+        token = node.continuationItemRenderer.continuationEndpoint?.continuationCommand?.token;
+        if (!token || seen.has(token)) throw new Error("Invalid YouTube channel continuation");
+        return;
+      }
+      for (const child of Object.values(node)) visit(child);
+    }
+    visit(page);
+    if (!rows) throw new Error("YouTube channel list unavailable");
+    if (!token) return [...ids];
+    seen.add(token);
+    page = await fetchYouTubeContinuation(html, token);
+  }
 }
 
 // Collects up to `limit` videos under `root`, after the `posts` already collected.

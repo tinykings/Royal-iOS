@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { fetchYouTube, parseYouTubeFeed, NotLoggedInError, youTubePublishedAt } from "./sources.js";
+import { fetchYouTubeChannels, fetchYouTube, parseYouTubeFeed, NotLoggedInError, youTubePublishedAt } from "./sources.js";
 
 const video = (id = "abcdefghijk") => ({ videoRenderer: {
   videoId: id, title: { runs: [{ text: 'Video "title" } \\ test' }] },
@@ -267,4 +267,30 @@ test("YouTube subscriptions load further pages to the limit, signed for the page
     await fetchYouTube(100, { feed: "home" });
     assert.equal(requests.length, 1);
   } finally { globalThis.fetch = original; }
+});
+
+test("YouTube follows the channel directory independently of uploads and rejects partial lists", async (t) => {
+  const first = "UC" + "a".repeat(22);
+  const second = "UC" + "b".repeat(22);
+  const html = page({ items: [
+    { channelRenderer: { channelId: first } },
+    { continuationItemRenderer: { continuationEndpoint: { continuationCommand: { token: "more" } } } },
+  ] });
+  let fail = false;
+  t.mock.method(globalThis, "fetch", async (url, init) => {
+    if (init.method !== "POST") {
+      assert.equal(url, "https://www.youtube.com/feed/channels");
+      return { ok: true, text: async () => html };
+    }
+    assert.equal(JSON.parse(init.body).continuation, "more");
+    if (fail) return { ok: false, status: 503 };
+    return { ok: true, text: async () => JSON.stringify({
+      onResponseReceivedActions: [{ appendContinuationItemsAction: { continuationItems: [
+        { lockupViewModel: { contentId: second } },
+      ] } }],
+    }) };
+  });
+  assert.deepEqual(await fetchYouTubeChannels(), [first, second]);
+  fail = true;
+  await assert.rejects(fetchYouTubeChannels(), /503/);
 });
