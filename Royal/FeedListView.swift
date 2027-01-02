@@ -19,6 +19,7 @@ struct FeedListView: View {
     @State private var dividerScrollTrigger = false
     @State private var homeIsAtTop = true
     @State private var beforeRefresh: HomeSnapshot?
+    @AppStorage(Preference.homeOnLeft) private var homeOnLeft = false
     @AppStorage(Preference.feedLayout) private var feedLayout = FeedLayout.cards
     let keys: [FeedKey]
 
@@ -160,6 +161,21 @@ struct FeedListView: View {
                     if showsSettings {
                         ToolbarItem(placement: .topBarLeading) {
                             Button("Settings", systemImage: "gearshape") { showingSettings = true }
+                        }
+                        if showsBothFeeds {
+                            ToolbarItemGroup(placement: .topBarLeading) {
+                                Button("View", systemImage: feedLayout == .cards ? "list.bullet" : "rectangle.grid.1x2") {
+                                    feedLayout = feedLayout == .cards ? .list : .cards
+                                }
+                                .accessibilityValue(feedLayout.title)
+                                Button("Swap Home and Saved", systemImage: "arrow.left.arrow.right") {
+                                    homeOnLeft.toggle()
+                                }
+                                Button("Recommendations", systemImage: store.includeRecommendations ? "star.fill" : "star") {
+                                    store.includeRecommendations.toggle()
+                                }
+                                .accessibilityValue(store.includeRecommendations ? "On" : "Off")
+                            }
                         }
                     }
                     PlainToolbarItem(placement: showsBothFeeds ? .topBarLeading : .topBarTrailing) {
