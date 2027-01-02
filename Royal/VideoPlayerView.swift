@@ -10,9 +10,13 @@ struct VideoPanel: View {
     let expanded: Bool
     let toggleFullscreen: (() -> Void)?
 
+    @State private var player = YouTubePlayer.Coordinator()
+    @State private var openingYouTube = false
+    @State private var showOpenError = false
+
     var body: some View {
         VStack(spacing: 0) {
-            YouTubePlayer(videoId: post.videoId ?? "")
+            YouTubePlayer(videoId: post.videoId ?? "", coordinator: player)
                 .aspectRatio(16 / 9, contentMode: .fit)
                 .frame(maxWidth: .infinity, maxHeight: expanded ? .infinity : nil)
             if !expanded {
@@ -36,44 +40,76 @@ struct VideoPanel: View {
                 .background(Color(.secondarySystemGroupedBackground), ignoresSafeAreaEdges: [])
             }
         }
-        // The video centers across the whole width, leaving margins for the close button.
+        // Center the video across the display, but keep the controls inside the safe area.
         .ignoresSafeArea(edges: expanded ? .horizontal : [])
         .overlay(alignment: .topTrailing) {
             if expanded {
                 playerControls
                     .foregroundStyle(.white)
-                    .padding(12)
-                    .ignoresSafeArea()
+                    .padding(4)
             }
         }
         .background(Color.black, ignoresSafeAreaEdges: expanded ? .all : .top)
         .accessibilityAddTraits(expanded ? .isModal : [])
         .statusBarHidden(expanded)
+        .alert("Couldn’t open YouTube", isPresented: $showOpenError) {
+            Button("OK", role: .cancel) {}
+        } message: {
+            Text("Make sure the YouTube app is installed and set to open YouTube links. You can keep watching here.")
+        }
     }
 
     private var playerControls: some View {
-        HStack(spacing: 12) {
+        let layout = expanded ? AnyLayout(VStackLayout(spacing: 0)) : AnyLayout(HStackLayout(spacing: 0))
+        return layout {
             if let toggleFullscreen {
                 Button(expanded ? "Exit Full Screen" : "Full Screen",
                        systemImage: expanded ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right",
                        action: toggleFullscreen)
-                    .labelStyle(.iconOnly)
-                    .frame(width: 32, height: 32)
-                    .contentShape(Rectangle())
             }
-            closeButton
+            Button("Open in YouTube", systemImage: "arrow.up.forward.app") {
+                Task { await openInYouTube() }
+            }
+            .disabled(openingYouTube || post.videoId == nil)
+            Button("Close", systemImage: "xmark") {
+                store.playingVideo = nil
+            }
+        }
+        .labelStyle(.iconOnly)
+        .buttonStyle(PlayerButtonStyle(expanded: expanded))
+    }
+
+    private func openInYouTube() async {
+        guard !openingYouTube, let videoId = post.videoId else { return }
+        openingYouTube = true
+        defer { openingYouTube = false }
+
+        let position = try? await player.webView?.evaluateJavaScript("""
+            document.querySelector('.ad-showing') ? 0 : document.querySelector('video')?.currentTime
+            """) as? Double
+        guard store.playingVideo?.id == post.id else { return }
+        let url = YouTubePlayer.watchURL(videoId: videoId, position: position)
+        // Leave playback untouched if iOS can't route the link to the app.
+        if await UIApplication.shared.open(url, options: [.universalLinksOnly: true]) {
+            player.webView?.pauseAllMediaPlayback(completionHandler: nil)
+            if store.playingVideo?.id == post.id { store.playingVideo = nil }
+        } else {
+            showOpenError = true
         }
     }
 
-    private var closeButton: some View {
-        Button("Close", systemImage: "xmark") {
-            store.playingVideo = nil
+    private struct PlayerButtonStyle: ButtonStyle {
+        let expanded: Bool
+
+        func makeBody(configuration: Configuration) -> some View {
+            configuration.label
+                .font(.body.weight(.semibold))
+                .frame(width: 32, height: 32)
+                .background(expanded ? Color.black.opacity(0.65) : Color.secondary.opacity(0.2), in: Circle())
+                .frame(width: 44, height: 44)
+                .contentShape(Rectangle())
+                .opacity(configuration.isPressed ? 0.5 : 1)
         }
-        .labelStyle(.iconOnly)
-        .font(.body.weight(.semibold))
-        .frame(width: 32, height: 32)
-        .background(Color.secondary.opacity(0.25), in: Circle())
-        .contentShape(Circle())
     }
 }
 
@@ -86,9 +122,18 @@ struct YouTubePlayer: UIViewRepresentable {
 
     let videoId: String
 
-    func makeCoordinator() -> Coordinator {
-        Coordinator(videoId: videoId)
+    let coordinator: Coordinator
+
+    static func watchURL(videoId: String, position: Double?) -> URL {
+        var components = URLComponents(string: "https://www.youtube.com/watch")!
+        components.queryItems = [URLQueryItem(name: "v", value: videoId)]
+        if let position, position >= 1, let seconds = Int(exactly: position.rounded(.down)) {
+            components.queryItems?.append(URLQueryItem(name: "t", value: "\(seconds)s"))
+        }
+        return components.url!
     }
+
+    func makeCoordinator() -> Coordinator { coordinator }
 
     func makeUIView(context: Context) -> WKWebView {
         let config = WebProfile.configuration()
@@ -122,7 +167,7 @@ struct YouTubePlayer: UIViewRepresentable {
         webView.backgroundColor = .black
         webView.scrollView.backgroundColor = .black
         context.coordinator.webView = webView
-        context.coordinator.loadEmbed()
+        context.coordinator.loadEmbed(videoId: videoId)
         return webView
     }
 
@@ -133,15 +178,12 @@ struct YouTubePlayer: UIViewRepresentable {
     }
 
     final class Coordinator: NSObject, WKScriptMessageHandler {
-        let videoId: String
+        private var videoId = ""
         weak var webView: WKWebView?
         private var fellBack = false
 
-        init(videoId: String) {
+        func loadEmbed(videoId: String) {
             self.videoId = videoId
-        }
-
-        func loadEmbed() {
             var components = URLComponents(string: "https://www.youtube.com/embed/\(videoId)")!
             components.queryItems = [
                 URLQueryItem(name: "autoplay", value: "1"),
