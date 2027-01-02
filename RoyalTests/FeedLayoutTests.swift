@@ -2,6 +2,21 @@ import XCTest
 @testable import Royal
 
 final class FeedLayoutTests: XCTestCase {
+    func testVerticalToolbarTakesItsWidthOnlyFromLeftPane() {
+        let original = FeedWidths(available: 951, toolbar: 0, split: true)
+        let split = FeedWidths(available: 867, toolbar: 84, split: true)
+        XCTAssertEqual(original.right, 475)
+        XCTAssertEqual(split.right, original.right)
+        XCTAssertEqual(split.left, original.left - 84)
+        XCTAssertEqual(split.left + 1 + split.right, 867)
+    }
+
+    func testSingleFeedUsesAllAvailableSpace() {
+        let widths = FeedWidths(available: 466, toolbar: 0, split: false)
+        XCTAssertEqual(widths.left, 466)
+        XCTAssertEqual(widths.right, 466)
+    }
+
     @MainActor
     func testInnerDisplayShowsBothFeedsOnlyInLandscape() {
         XCTAssertTrue(ContentView.showsBothFeeds(in: CGSize(width: 951, height: 600)))

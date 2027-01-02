@@ -19,7 +19,9 @@ struct ContentView: View {
             let expanded = fullscreen || (!split && verticalSizeClass == .compact)
             let hidden = expanded && store.playingVideo != nil
             let fullBrowser = browsers.fullScreenPane(split: split)
-            let width = split ? (size.width - 1) / 2 : size.width
+            let widths = FeedWidths(available: size.width, toolbar: geometry.safeAreaInsets.trailing, split: split)
+            let homeWidth = homeOnLeft ? widths.left : widths.right
+            let savedWidth = homeOnLeft ? widths.right : widths.left
             let homeSide: Alignment = homeOnLeft ? .topLeading : .topTrailing
             let savedSide: Alignment = homeOnLeft ? .topTrailing : .topLeading
 
@@ -28,13 +30,15 @@ struct ContentView: View {
                     feed(saved: split ? .constant(false) : $savedOnly, split: split,
                          hasPlayer: !split || !playingFromSaved)
                         .accessibilityHidden(fullBrowser != nil || browsers.pages[.home] != nil)
-                        .frame(width: width)
+                        .frame(width: homeWidth)
                         .frame(maxWidth: .infinity, alignment: homeSide)
                     if split {
                         Color(uiColor: .separator).frame(width: 1)
+                            .padding(.leading, widths.left)
+                            .frame(maxWidth: .infinity, alignment: .leading)
                         feed(saved: .constant(true), split: true, hasPlayer: playingFromSaved)
                             .accessibilityHidden(fullBrowser != nil || browsers.pages[.saved] != nil)
-                            .frame(width: width)
+                            .frame(width: savedWidth)
                             .frame(maxWidth: .infinity, alignment: savedSide)
                     }
                 }
@@ -48,7 +52,7 @@ struct ContentView: View {
                                toggleFullscreen: split || fullscreen ? { fullscreen.toggle() } : nil)
                         .id(post.id)
                         .accessibilityHidden(!hidden && (fullBrowser != nil || browsers.pages[playingFromSaved ? .saved : .home] != nil))
-                        .frame(width: expanded ? size.width : width, height: expanded ? size.height : nil)
+                        .frame(width: expanded ? size.width : (playingFromSaved ? savedWidth : homeWidth), height: expanded ? size.height : nil)
                         .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height in
                             if !expanded { playerHeight = height }
                         }
@@ -62,7 +66,7 @@ struct ContentView: View {
                         AppBrowser(url: url, expanded: full,
                                    toggleFullscreen: split ? { browsers.toggleFullscreen(pane) } : nil,
                                    close: { browsers.close(pane) })
-                            .frame(width: full ? size.width : width)
+                            .frame(width: full ? size.width : (pane == .saved ? savedWidth : homeWidth))
                             // Clip sideways swipes at the divider, including the bars outside the safe area.
                             .clipped()
                             .ignoresSafeArea(.container, edges: .vertical)
@@ -73,7 +77,7 @@ struct ContentView: View {
                     }
                 }
             }
-            .feedToolbarLayout()
+            .feedToolbarLayout(split: split)
         }
         .background(Color(.systemGroupedBackground), ignoresSafeAreaEdges: .all)
         .onChange(of: store.playingVideo?.id) { fullscreen = false }
@@ -113,7 +117,7 @@ struct ContentView: View {
     private func feed(saved: Binding<Bool>, split: Bool, hasPlayer: Bool) -> some View {
         let docked = hasPlayer && store.playingVideo != nil
         return FeedListView(savedOnly: saved, showsBothFeeds: split,
-                            showsSettings: !split || saved.wrappedValue != homeOnLeft,
+                            showsSettings: !split || saved.wrappedValue == homeOnLeft,
                             hasPlayer: docked, play: { post in
             playingFromSaved = saved.wrappedValue
             savedOnly = playingFromSaved
@@ -127,13 +131,24 @@ struct ContentView: View {
 
 private extension View {
     @ViewBuilder
-    func feedToolbarLayout() -> some View {
+    func feedToolbarLayout(split: Bool) -> some View {
         if #available(iOS 27.1, *) {
             // Keep Settings in the top row even when the Duo uses its cover display.
-            toolbarVerticalBehavior(.disabled)
+            toolbarVerticalBehavior(split ? .automatic : .disabled)
         } else {
             self
         }
+    }
+}
+
+struct FeedWidths {
+    let left: CGFloat
+    let right: CGFloat
+
+    init(available: CGFloat, toolbar: CGFloat, split: Bool) {
+        // Preserve the right pane’s original half of the display when the system reserves its toolbar.
+        right = split ? (available + toolbar - 1) / 2 : available
+        left = split ? available - right - 1 : available
     }
 }
 
